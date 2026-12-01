@@ -41,19 +41,16 @@ struct ImportView: View {
                     }
                 }
             }
-            .fileImporter(
-                isPresented: $viewModel.showFilePicker,
-                allowedContentTypes: [.commaSeparatedText],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    if let url = urls.first {
+            .sheet(isPresented: $viewModel.showFilePicker) {
+                DocumentPicker(
+                    contentTypes: [.commaSeparatedText, .plainText, .text, .data],
+                    onPick: { url in
+                        viewModel.showFilePicker = false
                         viewModel.handleFileSelected(url)
-                    }
-                case .failure(let error):
-                    viewModel.errorMessage = error.localizedDescription
-                }
+                    },
+                    onCancel: { viewModel.showFilePicker = false }
+                )
+                .ignoresSafeArea()
             }
             .alert("错误", isPresented: .init(
                 get: { viewModel.errorMessage != nil },
