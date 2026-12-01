@@ -87,15 +87,15 @@ struct ImportView: View {
                 }
 
                 VStack(spacing: 10) {
-                    importActionButton(title: "从文件选择", icon: "folder.fill", isPrimary: true) {
-                        viewModel.showFilePicker = true
+                    importActionButton(title: "从剪贴板导入（最快）", icon: "doc.on.clipboard", isPrimary: true) {
+                        viewModel.importFromClipboard()
                     }
-                    importActionButton(title: "粘贴文本导入", icon: "doc.on.clipboard", isPrimary: false) {
+                    importActionButton(title: "粘贴文本导入", icon: "text.cursor", isPrimary: false) {
                         viewModel.pasteText = ""
                         viewModel.showPasteSheet = true
                     }
-                    importActionButton(title: "从剪贴板导入", icon: "rectangle.and.paperclip", isPrimary: false) {
-                        viewModel.importFromClipboard()
+                    importActionButton(title: "从文件选择", icon: "folder.fill", isPrimary: false) {
+                        viewModel.showFilePicker = true
                     }
                 }
                 .padding(.horizontal, 22)
@@ -142,15 +142,16 @@ struct ImportView: View {
             HStack(spacing: 5) {
                 Image(systemName: "questionmark.circle")
                     .font(.system(size: 12, weight: .semibold))
-                Text("打开后显示「我的文件为空」？")
+                Text("导入前先看清楚")
                     .font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(Color.brandPrimary600)
 
-            Text("说明账单文件还没存进系统「文件」App。可以：① 在导出页面选「存到文件」，再回来选；② 或直接复制账单内容，用上面的「粘贴文本导入」。")
+            Text("① 微信/支付宝里导出账单后，如果提示「存到文件」，就先存进系统「文件」App，再回来选「从文件选择」。\n② 更省事的办法：直接在账单页面全选复制，回到这里点「从剪贴板导入」。\n③ 如果系统问你「是否允许粘贴」，请选「允许粘贴」。\n④ 手机上打开「文件」显示为空，说明账单还没存进系统「文件」App。")
                 .font(.system(size: 12))
                 .foregroundStyle(Color.textSecondary)
-                .lineSpacing(3)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -885,7 +886,7 @@ final class ImportViewModel: ObservableObject {
     func importFromClipboard() {
         guard let text = UIPasteboard.general.string,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorMessage = "剪贴板里没有文本内容。请先复制账单内容，或改用「粘贴文本导入」。"
+            errorMessage = "剪贴板里没有文字。请先在账单页面全选复制，回来再点一次；如果系统询问是否允许粘贴，请选择「允许粘贴」。"
             return
         }
         importText(text)
