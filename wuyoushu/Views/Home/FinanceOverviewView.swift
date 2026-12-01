@@ -28,6 +28,7 @@ struct FinanceOverviewView: View {
                     heroCard
                     quickRecordButton
                     cashAndDebtRow
+                    recentSection
                     balanceSection
                     creditCardSection
                     cumulativeCard
@@ -230,6 +231,79 @@ struct FinanceOverviewView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard(radius: DS.Radius.group)
+    }
+
+    // MARK: - Recent Transactions
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(title: "最近记账", systemImage: "list.bullet.rectangle")
+
+            if vm.recentTransactions.isEmpty {
+                Button {
+                    Haptics.selection()
+                    router.trigger(.quickRecord)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.brandPrimary500)
+                        Text("还没有记账，点这里记第一笔")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Color.textSecondary)
+                        Spacer()
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
+                    .dsCard(radius: DS.Radius.group)
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.99))
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(vm.recentTransactions.enumerated()), id: \.element.id) { index, item in
+                        recentRow(item)
+                        if index != vm.recentTransactions.count - 1 {
+                            Divider()
+                                .background(Color.borderSoft)
+                                .padding(.leading, 52)
+                        }
+                    }
+                }
+                .dsGroupCard()
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func recentRow(_ item: RecentTransactionItem) -> some View {
+        HStack(spacing: 12) {
+            Text(item.emoji)
+                .font(.system(size: 15))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.brandPrimary500.opacity(0.10)))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.textPrimary)
+                    .lineLimit(1)
+                Text(item.dateText)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.textTertiary)
+            }
+
+            Spacer(minLength: 8)
+
+            Text(item.amountText)
+                .font(.dsAmount(15, weight: .semibold))
+                .foregroundStyle(
+                    item.isTransfer
+                        ? Color.textSecondary
+                        : (item.isIncome ? Color.incomeGreen : Color.expenseRed)
+                )
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
     }
 
     // MARK: - Balance Section

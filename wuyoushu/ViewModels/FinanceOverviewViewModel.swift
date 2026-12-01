@@ -2,6 +2,17 @@ import Foundation
 import CoreData
 import Combine
 
+/// 首页「最近记账」用的轻量快照，避免视图直接持有 NSManagedObject。
+struct RecentTransactionItem: Identifiable {
+    let id: UUID
+    let title: String
+    let emoji: String
+    let dateText: String
+    let amountText: String
+    let isIncome: Bool
+    let isTransfer: Bool
+}
+
 /// 首页财务总览的数据源：把「账户余额/信用卡欠款」与「收支流水」合并，
 /// 一屏给出净资产、可用现金、账户清单、本月/累计结余。
 final class FinanceOverviewViewModel: ObservableObject {
@@ -13,6 +24,7 @@ final class FinanceOverviewViewModel: ObservableObject {
     @Published var monthNet: Double = 0
     @Published var cumulativeNet: Double = 0
     @Published var accounts: MoneyAccounts = .default
+    @Published var recentTransactions: [RecentTransactionItem] = []
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -22,7 +34,7 @@ final class FinanceOverviewViewModel: ObservableObject {
             .sink { [weak self] _ in self?.refreshAccounts() }
             .store(in: &cancellables)
 
-        // 记账、删除、导入后 CoreData 会保存；保存后立刻重算本月/累计收支，
+        // 记账、删除、导入后 CoreData 会保存；保存后立刻重算本月/累计收支与最近流水，
         // 不依赖 onAppear，避免从「记一笔」返回首页时数字还是旧的。
         NotificationCenter.default
             .publisher(for: .NSManagedObjectContextDidSave)
@@ -55,7 +67,6 @@ final class FinanceOverviewViewModel: ObservableObject {
         let endOfMonth = now.endOfMonth
 
         let allRequest: NSFetchRequest<BookkeepingTransaction> = BookkeepingTransaction.fetchRequest()
-        allRequest.sortDescriptors = nil
         do {
             let all = try context.fetch(allRequest)
             cumulativeNet = all.reduce(0) { $0 + $1.signedAmount }
@@ -64,11 +75,45 @@ final class FinanceOverviewViewModel: ObservableObject {
             monthIncome = monthTx.filter(\.contributesToIncome).reduce(0) { $0 + $1.normalizedAmount }
             monthExpense = monthTx.filter(\.contributesToExpense).reduce(0) { $0 + $1.normalizedAmount }
             monthNet = monthIncome - monthExpense
+
+            // 最近记账：按发生日期倒序，同一天按创建时间倒序
+            let recent = all
+                .sorted { lhs, rhs in
+                    if lhs.date == rhs.date { return lhs.createdAt > rhs.createdAt }
+                    return lhs.date > rhs.date
+                }
+                .prefix(6)
+            recentTransactions = recent.map { tx in
+                let title = Self.displayTitle(for: tx)
+                return RecentTransactionItem(
+                    id: tx.id,
+                    title: title,
+                    emoji: tx.categoryEmoji,
+                    dateText: Self.dateText(for: tx.date),
+                    amountText: tx.amountDisplayText,
+                    isIncome: tx.kind == .income,
+                    isTransfer: tx.kind == .transfer
+                )
+            }
         } catch {
             cumulativeNet = 0
             monthIncome = 0
             monthExpense = 0
             monthNet = 0
+            recentTransactions = []
         }
+    }
+
+    private static func displayTitle(for tx: BookkeepingTransaction) -> String {
+        let note = (tx.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty { return note }
+        let merchant = (tx.merchantName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !merchant.isEmpty { return merchant }
+        return tx.categoryName
+    }
+
+    private static func dateText(for date: Date) -> String {
+        if date.isToday { return "今天 " + date.formatted(as: "HH:mm") }
+        return date.formatted(as: "MM-dd HH:mm")
     }
 }

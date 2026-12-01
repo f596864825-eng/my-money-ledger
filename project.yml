@@ -16,7 +16,7 @@ settings:
 packages:
   SQLite:
     url: https://github.com/stephencelis/SQLite.swift
-    from: "0.15.0"
+    exactVersion: "0.15.0"
 
 targets:
   AssetLife:
