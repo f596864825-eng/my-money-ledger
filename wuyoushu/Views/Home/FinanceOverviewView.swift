@@ -3,8 +3,10 @@ import CoreData
 
 /// 首页财务总览：一屏看清"我到底有多少钱"。
 /// 净资产 = 资产账户合计 - 信用卡/花呗欠款
+/// 视觉风格：米白底 + 抹茶绿主色 + 大圆角卡片（参考一木记账）
 struct FinanceOverviewView: View {
     @Environment(\.managedObjectContext) private var viewContext
+    @EnvironmentObject private var router: AppRouter
     @StateObject private var vm = FinanceOverviewViewModel()
     private let accountStore = MoneyAccountStore.shared
     @State private var showAccountEditor = false
@@ -16,19 +18,24 @@ struct FinanceOverviewView: View {
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
 
+    private var assetKinds: [MoneyAccountKind] {
+        MoneyAccountKind.allCases.filter { !$0.isLiability }
+    }
+
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DS.Space.m) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
                     header
-                    netWorthCard
+                    heroCard
+                    quickRecordButton
                     cashAndDebtRow
                     balanceSection
                     creditCardSection
-                    monthlySection
+                    cumulativeCard
                 }
                 .padding(.horizontal, pagePadding)
-                .padding(.top, DS.Space.xs)
+                .padding(.top, 4)
                 .padding(.bottom, DS.Space.xxl)
             }
             .background(Color.appPageBackground.ignoresSafeArea())
@@ -52,130 +59,198 @@ struct FinanceOverviewView: View {
 
     // MARK: - Header
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("财务总览")
-                    .font(.dsOverline)
-                    .foregroundStyle(Color.textTertiary)
-                Text("我的钱")
-                    .font(.dsLargeTitle)
-                    .foregroundStyle(Color.textPrimary)
-            }
-            Spacer()
-            HStack(spacing: 8) {
-                Button {
-                    Haptics.selection()
-                    showBackup = true
-                } label: {
-                    Image(systemName: "externaldrive")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Color.brandPrimary500)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(Color.brandPrimary500.opacity(0.1)))
-                }
-                .buttonStyle(PressableButtonStyle())
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.brandPrimary500)
+                .frame(width: 34, height: 34)
+                .overlay(
+                    Image(systemName: "book.closed.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                )
 
-                Button {
-                    Haptics.selection()
-                    showAccountEditor = true
-                    editingKind = .cash
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.brandPrimary500)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(Color.brandPrimary500.opacity(0.1)))
-                }
-                .buttonStyle(PressableButtonStyle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text("我的钱")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.textPrimary)
+                Text("日常账本")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.textTertiary)
+            }
+
+            Spacer()
+
+            headerIconButton("externaldrive") { showBackup = true }
+            headerIconButton("gearshape") {
+                editingKind = .cash
+                showAccountEditor = true
             }
         }
+        .padding(.top, 6)
     }
 
-    // MARK: - Net Worth Card
-    private var netWorthCard: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            HStack {
-                Text("净资产")
-                    .font(.dsHeadline)
-                    .foregroundStyle(Color.white.opacity(0.85))
-                Spacer()
-                Image(systemName: "chart.line.uptrend.xyaxis")
-                    .foregroundStyle(Color.white.opacity(0.7))
-            }
-            Text(formatMoney(vm.netWorth))
-                .font(.dsAmount(38, weight: .bold))
-                .foregroundStyle(Color.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            Text("资产 \(formatMoney(vm.accounts.totalAssets))  −  欠款 \(formatMoney(vm.totalDebt))")
-                .font(.dsCaption)
-                .foregroundStyle(Color.white.opacity(0.75))
+    private func headerIconButton(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.brandPrimary600)
+                .frame(width: 36, height: 36)
+                .background(
+                    Circle()
+                        .fill(Color.appCardBackground)
+                        .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
+                )
         }
-        .padding(DS.Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
+        .buttonStyle(PressableButtonStyle(scale: 0.92))
+    }
+
+    // MARK: - Hero Card（一木式浅绿卡片）
+    private var heroCard: some View {
+        ZStack(alignment: .topTrailing) {
             LinearGradient(
-                colors: [Color.heroGradientTop, Color.heroGradientBottom],
+                colors: [Color.mintCardTop, Color.mintCardBottom],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+            // 装饰：柔和光斑，模拟一木卡片的插画留白
+            Circle()
+                .fill(Color.white.opacity(0.55))
+                .frame(width: 150, height: 150)
+                .blur(radius: 30)
+                .offset(x: 46, y: -46)
+            Circle()
+                .fill(Color.mintAccentSoft.opacity(0.35))
+                .frame(width: 110, height: 110)
+                .blur(radius: 24)
+                .offset(x: -10, y: 90)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 0) {
+                    heroMetric(title: "本月收入", value: vm.monthIncome, color: Color.textPrimary)
+                    heroMetric(title: "本月支出", value: vm.monthExpense, color: Color.expenseRed)
+                    heroMetric(title: "本月结余", value: vm.monthNet,
+                               color: vm.monthNet >= 0 ? Color.incomeGreen : Color.expenseRed)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("净资产（元）")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.textSecondary)
+                    Text(formatMoney(vm.netWorth))
+                        .font(.dsAmount(36, weight: .bold))
+                        .foregroundStyle(Color.mintAccent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    Text("资产 \(formatMoney(vm.accounts.totalAssets))  −  欠款 \(formatMoney(vm.totalDebt))")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.textTertiary)
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func heroMetric(title: String, value: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.textSecondary)
+            Text(formatMoney(value))
+                .font(.dsAmount(15, weight: .semibold))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - 大按钮：记一笔
+    private var quickRecordButton: some View {
+        Button {
+            Haptics.tap()
+            router.trigger(.quickRecord)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 16, weight: .semibold))
+                Text("添加一条新记账")
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+            }
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.brandPrimary500)
+            )
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
     }
 
     // MARK: - Cash & Debt Row
     private var cashAndDebtRow: some View {
-        HStack(spacing: DS.Space.m) {
+        HStack(spacing: 12) {
             miniCard(
                 title: "手头可用现金",
                 value: vm.spendableCash,
                 icon: "banknote",
-                color: Color.semanticSuccess
+                color: Color.incomeGreen
             )
             miniCard(
                 title: "信用卡/花呗欠款",
                 value: vm.totalDebt,
                 icon: "creditcard",
-                color: Color.semanticDanger
+                color: Color.expenseRed
             )
         }
     }
 
     private func miniCard(title: String, value: Double, icon: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: DS.Space.xs) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                 Text(title)
-                    .font(.dsCaption)
-                Spacer()
+                    .font(.system(size: 11, weight: .medium))
+                Spacer(minLength: 0)
             }
             .foregroundStyle(Color.textSecondary)
 
             Text(formatMoney(value))
-                .font(.dsAmount(20, weight: .semibold))
+                .font(.dsAmount(19, weight: .bold))
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .padding(DS.Space.m)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.borderSoft, lineWidth: 0.8)
-        )
+        .dsCard(radius: DS.Radius.group)
     }
 
     // MARK: - Balance Section
     private var balanceSection: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader(title: "账户余额", systemImage: "wallet.bifold")
-            ForEach(MoneyAccountKind.allCases.filter { !$0.isLiability }, id: \.self) { kind in
-                accountRow(kind: kind)
+            VStack(spacing: 0) {
+                ForEach(assetKinds, id: \.self) { kind in
+                    accountRow(kind: kind)
+                    if kind != assetKinds.last {
+                        Divider()
+                            .background(Color.borderSoft)
+                            .padding(.leading, 58)
+                    }
+                }
             }
+            .dsGroupCard()
         }
+        .padding(.top, 4)
     }
 
     private func accountRow(kind: MoneyAccountKind) -> some View {
@@ -184,31 +259,33 @@ struct FinanceOverviewView: View {
             editingKind = kind
             showAccountEditor = true
         } label: {
-            HStack(spacing: DS.Space.s) {
+            HStack(spacing: 12) {
                 Image(systemName: kind.icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.brandPrimary500)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.brandPrimary500.opacity(0.1)))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary600)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
                 Text(kind.displayName)
-                    .font(.dsBody)
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.textPrimary)
                 Spacer()
                 Text(formatMoney(accountStore.balance(for: kind)))
                     .font(.dsAmount(16, weight: .semibold))
                     .foregroundStyle(Color.textPrimary)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color.textTertiary)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.98))
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
     // MARK: - Credit Card Section
     private var creditCardSection: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader(title: "信用卡 / 花呗", systemImage: "creditcard", action: {
                 editingCard = nil
                 showCardEditor = true
@@ -222,6 +299,7 @@ struct FinanceOverviewView: View {
                 }
             }
         }
+        .padding(.top, 4)
     }
 
     private func creditCardRow(_ card: CreditCard) -> some View {
@@ -230,37 +308,41 @@ struct FinanceOverviewView: View {
             editingCard = card
             showCardEditor = true
         } label: {
-            VStack(alignment: .leading, spacing: DS.Space.xs) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
+                    Image(systemName: "creditcard.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.brandPrimary600)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
                     Text(card.name)
-                        .font(.dsHeadline)
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.textPrimary)
                     Spacer()
                     Text(formatMoney(card.owed))
-                        .font(.dsAmount(17, weight: .semibold))
-                        .foregroundStyle(Color.semanticDanger)
+                        .font(.dsAmount(17, weight: .bold))
+                        .foregroundStyle(Color.expenseRed)
                 }
                 HStack {
                     Text("额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))")
-                        .font(.dsCaption)
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.textSecondary)
                     Spacer()
                     Text("每月 \(card.repaymentDay) 日还款")
-                        .font(.dsCaption)
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.textTertiary)
                 }
+                .padding(.leading, 42)
                 ProgressView(value: card.usagePercent)
-                    .tint(Color.semanticWarning)
+                    .tint(Color.mintAccent)
+                    .scaleEffect(x: 1, y: 0.8, anchor: .center)
+                    .padding(.leading, 42)
             }
-            .padding(DS.Space.m)
-            .background(Color.appCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.borderSoft, lineWidth: 0.8)
-            )
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dsCard(radius: DS.Radius.group)
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.98))
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
     private var emptyCard: some View {
@@ -269,69 +351,50 @@ struct FinanceOverviewView: View {
             editingCard = nil
             showCardEditor = true
         } label: {
-            HStack {
-                Image(systemName: "plus.circle")
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.brandPrimary500)
                 Text("添加信用卡，记录欠款和还款日")
-                    .font(.dsBody)
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color.textSecondary)
+                Spacer()
             }
+            .padding(16)
             .frame(maxWidth: .infinity)
-            .padding(DS.Space.m)
-            .background(Color.appCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.borderSoft, lineWidth: 0.8)
-            )
+            .dsCard(radius: DS.Radius.group)
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.98))
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
-    // MARK: - Monthly Section
-    private var monthlySection: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            sectionHeader(title: "收支结余", systemImage: "chart.bar")
-            HStack(spacing: DS.Space.m) {
-                statCell(title: "本月收入", value: vm.monthIncome, color: Color.incomeGreen)
-                statCell(title: "本月支出", value: vm.monthExpense, color: Color.textPrimary)
+    // MARK: - Cumulative
+    private var cumulativeCard: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("累计结余")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.textSecondary)
+                Text(formatMoney(vm.cumulativeNet))
+                    .font(.dsAmount(20, weight: .bold))
+                    .foregroundStyle(vm.cumulativeNet >= 0 ? Color.incomeGreen : Color.expenseRed)
             }
-            HStack(spacing: DS.Space.m) {
-                statCell(title: "本月结余", value: vm.monthNet, color: vm.monthNet >= 0 ? Color.incomeGreen : Color.semanticDanger)
-                statCell(title: "累计结余", value: vm.cumulativeNet, color: vm.cumulativeNet >= 0 ? Color.incomeGreen : Color.semanticDanger)
-            }
+            Spacer()
+            Image(systemName: "chart.line.uptrend.xyaxis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.brandPrimary400)
         }
-    }
-
-    private func statCell(title: String, value: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.dsCaption)
-                .foregroundStyle(Color.textSecondary)
-            Text(formatMoney(value))
-                .font(.dsAmount(18, weight: .semibold))
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .padding(DS.Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.borderSoft, lineWidth: 0.8)
-        )
+        .padding(14)
+        .dsCard(radius: DS.Radius.group)
     }
 
     // MARK: - Helpers
     private func sectionHeader(title: String, systemImage: String, action: (() -> Void)? = nil) -> some View {
-        HStack {
+        HStack(spacing: 6) {
             Image(systemName: systemImage)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.brandPrimary500)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.brandPrimary600)
             Text(title)
-                .font(.dsHeadline)
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
                 .foregroundStyle(Color.textPrimary)
             Spacer()
             if let action {
@@ -340,13 +403,15 @@ struct FinanceOverviewView: View {
                     action()
                 }) {
                     Image(systemName: "plus")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.brandPrimary500)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.brandPrimary600)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.appCardBackground))
                 }
-                .buttonStyle(PressableButtonStyle())
+                .buttonStyle(PressableButtonStyle(scale: 0.9))
             }
         }
-        .padding(.top, DS.Space.xs)
+        .padding(.horizontal, 2)
     }
 
     private func formatMoney(_ value: Double) -> String {
@@ -357,4 +422,5 @@ struct FinanceOverviewView: View {
 #Preview {
     FinanceOverviewView()
         .environment(\.managedObjectContext, PersistenceController.preview.container.viewContext)
+        .environmentObject(AppRouter())
 }

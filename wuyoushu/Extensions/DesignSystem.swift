@@ -27,6 +27,39 @@ enum DS {
         static let smooth = Animation.spring(response: 0.45, dampingFraction: 0.86)
         static let press = Animation.spring(response: 0.22, dampingFraction: 0.7)
     }
+
+    // MARK: Radius（统一大圆角，一木式）
+    enum Radius {
+        static let card: CGFloat = 20
+        static let group: CGFloat = 18
+        static let control: CGFloat = 14
+        static let chip: CGFloat = 10
+    }
+}
+
+// MARK: - Card Surface
+
+extension View {
+    /// 一木式卡片：纯白底、大圆角、无描边、极淡阴影
+    func dsCard(radius: CGFloat = DS.Radius.card, padding: CGFloat? = nil) -> some View {
+        self
+            .padding(padding ?? 0)
+            .background(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.appCardBackground)
+                    .shadow(color: Color.black.opacity(0.035), radius: 10, x: 0, y: 3)
+            )
+    }
+
+    /// 分组列表容器：多行共用一张白卡
+    func dsGroupCard(radius: CGFloat = DS.Radius.group) -> some View {
+        self.background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.appCardBackground)
+                .shadow(color: Color.black.opacity(0.035), radius: 10, x: 0, y: 3)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
 }
 
 // MARK: - Typography

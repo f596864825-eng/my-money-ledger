@@ -2,7 +2,7 @@ import SwiftUI
 
 extension Color {
     // MARK: - Adaptive Color Helper
-    /// 根据暗/亮模式自动切换颜色
+    /// 根据暗/亮模式自动切换颜色（本项目已锁定浅色模式，dark 值仅作兜底）
     static func adaptive(light: String, dark: String) -> Color {
         Color(UIColor { traits in
             traits.userInterfaceStyle == .dark
@@ -16,46 +16,38 @@ extension Color {
     static let secondaryPurple = Color(hex: "5856D6")
 
     // MARK: - Semantic Colors
-    static let profitGreen = adaptive(light: "2F9E6B", dark: "4CC38A")
-    static let warningOrange = adaptive(light: "D9A030", dark: "E8B44E")
-    static let lossRed = adaptive(light: "D9534F", dark: "F07A73")
+    static let profitGreen = adaptive(light: "3FAF8E", dark: "4CC38A")
+    static let warningOrange = adaptive(light: "E5A23C", dark: "E8B44E")
+    static let lossRed = adaptive(light: "E9614F", dark: "F07A73")
 
     // MARK: - Text Colors
-    static let textPrimary = adaptive(light: "1C1C1A", dark: "F1F1EC")
-    static let textSecondary = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(Color(hex: "A3A69F"))
-            : UIColor(Color(hex: "6B6A63"))
-    })
-    static let textTertiary = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(Color(hex: "6F736D"))
-            : UIColor(Color(hex: "A3A199"))
-    })
+    static let textPrimary = adaptive(light: "1B2B26", dark: "F1F1EC")
+    static let textSecondary = adaptive(light: "7E8D87", dark: "A3A69F")
+    static let textTertiary = adaptive(light: "A8B5AF", dark: "6F736D")
     static let textOnPrimary = Color.white
 
     // MARK: - Background Colors
     static let cardBackground = Color.appCardBackground
     static let secondaryCardBackground = Color.appCardMutedBackground
 
-    // MARK: - Brand / Theme Tokens
-    static let brandPrimary400 = adaptive(light: "3FA68A", dark: "5CC4A6")
-    static let brandPrimary500 = adaptive(light: "1F8A70", dark: "3DB491")
-    static let brandPrimary600 = adaptive(light: "17705B", dark: "2E9C7C")
+    // MARK: - Brand / Theme Tokens（抹茶绿 + 米白体系）
+    static let brandPrimary400 = adaptive(light: "62C6AE", dark: "5CC4A6")
+    static let brandPrimary500 = adaptive(light: "3EB49B", dark: "3DB491")
+    static let brandPrimary600 = adaptive(light: "278E77", dark: "2E9C7C")
 
-    static let backgroundBase = adaptive(light: "F5F4EF", dark: "0F1110")
-    static let backgroundSecondary = adaptive(light: "EDECE6", dark: "1C1F1D")
-    static let backgroundTinted = adaptive(light: "E6F1EC", dark: "14211D")
+    static let backgroundBase = adaptive(light: "F1F7F2", dark: "0F1110")
+    static let backgroundSecondary = adaptive(light: "E9F3EC", dark: "1C1F1D")
+    static let backgroundTinted = adaptive(light: "E2F0E8", dark: "14211D")
 
     static let cardBase = adaptive(light: "FFFFFF", dark: "181B19")
     static let cardElevated = adaptive(light: "FFFFFF", dark: "232724")
 
-    static let borderSoft = adaptive(light: "E8E6DE", dark: "262A27")
-    static let borderMedium = adaptive(light: "D8D6CC", dark: "323733")
+    static let borderSoft = adaptive(light: "EAF1EC", dark: "262A27")
+    static let borderMedium = adaptive(light: "DBE7E0", dark: "323733")
 
-    static let semanticSuccess = adaptive(light: "2F9E6B", dark: "4CC38A")
-    static let semanticWarning = adaptive(light: "D9A030", dark: "E8B44E")
-    static let semanticDanger = adaptive(light: "D9534F", dark: "F07A73")
+    static let semanticSuccess = adaptive(light: "3FAF8E", dark: "4CC38A")
+    static let semanticWarning = adaptive(light: "E5A23C", dark: "E8B44E")
+    static let semanticDanger = adaptive(light: "E9614F", dark: "F07A73")
     static let semanticInfo = adaptive(light: "4A86D9", dark: "6FA3EE")
 
     // MARK: - Bookkeeping Warm Theme (兼容旧命名)
@@ -64,7 +56,7 @@ extension Color {
     static let warmTealLight = backgroundTinted
     static let warmYellow = semanticWarning
     static let warmYellowDark = adaptive(light: "D6A94F", dark: "C89E4B")
-    static let warmMint = adaptive(light: "EEF6F2", dark: "17231F")
+    static let warmMint = adaptive(light: "EEF7F1", dark: "17231F")
     static let warmMintDark = adaptive(light: "CBE6DB", dark: "1F5E4E")
     static let warmCoral = semanticDanger
 
@@ -90,12 +82,18 @@ extension Color {
         categoryPastelColors[index % categoryPastelColors.count]
     }
 
-    // MARK: - Hero Gradient Colors
-    static let heroGradientTop = adaptive(light: "23977B", dark: "1E6B59")
-    static let heroGradientBottom = adaptive(light: "17705B", dark: "154A3E")
+    // MARK: - Hero Gradient Colors（深绿卡片，承载白色文字）
+    static let heroGradientTop = adaptive(light: "3EB49B", dark: "1E6B59")
+    static let heroGradientBottom = adaptive(light: "248C74", dark: "154A3E")
     static let heroSurface = brandPrimary500
-    static let homeHeroGradientTop = adaptive(light: "23977B", dark: "1E6B59")
-    static let homeHeroGradientBottom = adaptive(light: "17705B", dark: "154A3E")
+    static let homeHeroGradientTop = adaptive(light: "3EB49B", dark: "1E6B59")
+    static let homeHeroGradientBottom = adaptive(light: "248C74", dark: "154A3E")
+
+    // MARK: - Mint Card（一木式浅绿卡片，承载深色文字）
+    static let mintCardTop = adaptive(light: "E4F4E8", dark: "1B2E27")
+    static let mintCardBottom = adaptive(light: "D3EBDC", dark: "16241F")
+    static let mintAccent = adaptive(light: "2C9A80", dark: "5CC4A6")
+    static let mintAccentSoft = adaptive(light: "8FD5C1", dark: "2C5F51")
 
     // MARK: - App Surface Colors
     static let appPageBackground = backgroundBase
@@ -104,9 +102,9 @@ extension Color {
     static let statisticsCardBackground = cardBase
     static let surfaceElevated = cardElevated
     static let surfacePrimary = appPageBackground
-    static let appTabBarBackground = adaptive(light: "FAFAF7", dark: "1A201D")
-    static let appTabBarBorder = adaptive(light: "E4E7E1", dark: "2C3430")
-    static let appPillBackground = adaptive(light: "EDEFEA", dark: "222A26")
+    static let appTabBarBackground = adaptive(light: "FFFFFF", dark: "1A201D")
+    static let appTabBarBorder = adaptive(light: "EDF3EF", dark: "2C3430")
+    static let appPillBackground = adaptive(light: "EEF5F0", dark: "222A26")
 
     // MARK: - Income / Expense Semantic
     static let expenseRed = semanticDanger
@@ -119,13 +117,13 @@ extension Color {
 
     // MARK: - Chart Colors (low saturation)
     static let chartColors: [Color] = [
-        Color(hex: "1F8A70"),
+        Color(hex: "3EB49B"),
+        Color(hex: "8FD5C1"),
         Color(hex: "E3A33B"),
-        Color(hex: "D96C5F"),
+        Color(hex: "E9614F"),
         Color(hex: "4A86D9"),
         Color(hex: "8E6CC9"),
         Color(hex: "6BB27A"),
-        Color(hex: "5FA9A6"),
         Color(hex: "B8B2A6")
     ]
 
