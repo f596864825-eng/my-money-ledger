@@ -195,13 +195,24 @@ enum BillTextParser {
 
     static func parseFreeform(_ lines: [String]) -> BillTable? {
         var rows: [[String]] = []
+        var pendingTitle = ""
 
         for line in lines {
             if line.contains("不计收支") || line.contains("中性交易") { continue }
             if line.contains("交易时间") && line.contains("金额") { continue }
             if line.contains("起始时间") || line.contains("导出时间") || line.contains("账单明细") { continue }
 
-            guard let date = extractDate(line) else { continue }
+            guard let date = extractDate(line) else {
+                // 截图里「美团」「滴滴出行」常常单独占一行，日期和金额在下一行
+                let plain = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !plain.isEmpty, plain.count <= 18,
+                   extractAmount(plain) == nil,
+                   !plain.contains("账单"), !plain.contains("统计"),
+                   !plain.contains("共"), !plain.contains("笔") {
+                    pendingTitle = plain
+                }
+                continue
+            }
 
             var rest = replaceRange(date.range, in: line, with: " ")
             if let time = firstMatch("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?", in: rest) {
@@ -211,7 +222,11 @@ enum BillTextParser {
             guard let amount = extractAmount(rest), amount.value > 0 else { continue }
 
             let isIncome = detectIncome(line: line, amount: amount.value, signed: amount.signed)
-            let category = extractCategory(rest, removing: amount.range)
+            var category = extractCategory(rest, removing: amount.range)
+            if category == "其他", !pendingTitle.isEmpty {
+                category = pendingTitle
+            }
+            if !pendingTitle.isEmpty { pendingTitle = "" }
 
             rows.append([
                 date.text,
@@ -359,6 +374,11 @@ enum BillTextParser {
     private static func detectIncome(line: String, amount: Double, signed: Bool) -> Bool {
         let incomeWords = ["收入", "入账", "收款", "退款", "退货", "红包", "利息", "收益", "转入"]
         let expenseWords = ["支出", "付款", "消费", "转出", "缴费", "还款", "购买", "扣款"]
+
+        // 微信/支付宝列表里收入写作「+200.00」
+        if line.range(of: "[+＋]\\s*[¥￥]?\\s*\\d", options: .regularExpression) != nil {
+            return true
+        }
 
         let hasIncome = incomeWords.contains { line.contains($0) }
         let hasExpense = expenseWords.contains { line.contains($0) }

@@ -56,6 +56,35 @@ struct ImportView: View {
                     .ignoresSafeArea()
                 case .paste:
                     pasteSheet
+                case .photo:
+                    PhotoPicker(
+                        onPick: { image in
+                            viewModel.activeSheet = nil
+                            viewModel.handlePickedImage(image)
+                        },
+                        onCancel: { viewModel.activeSheet = nil }
+                    )
+                    .ignoresSafeArea()
+                }
+            }
+            .overlay {
+                if viewModel.isRecognizing {
+                    ZStack {
+                        Color.black.opacity(0.28).ignoresSafeArea()
+                        VStack(spacing: 12) {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            Text("正在识别截图…")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.black.opacity(0.75))
+                        )
+                    }
                 }
             }
             .alert("错误", isPresented: .init(
@@ -89,14 +118,17 @@ struct ImportView: View {
                 }
 
                 VStack(spacing: 10) {
-                    importActionButton(title: "从剪贴板导入（最快）", icon: "doc.on.clipboard", isPrimary: true) {
+                    importActionButton(title: "从截图识别（最简单）", icon: "photo.on.rectangle.angled", isPrimary: true) {
+                        viewModel.activeSheet = .photo
+                    }
+                    importActionButton(title: "从剪贴板导入", icon: "doc.on.clipboard", isPrimary: false) {
                         viewModel.importFromClipboard()
                     }
                     importActionButton(title: "粘贴文本导入", icon: "text.cursor", isPrimary: false) {
                         viewModel.pasteText = ""
                         viewModel.activeSheet = .paste
                     }
-                    importActionButton(title: "从文件选择", icon: "folder.fill", isPrimary: false) {
+                    importActionButton(title: "从文件选择（CSV）", icon: "folder.fill", isPrimary: false) {
                         viewModel.activeSheet = .file
                     }
                 }
@@ -149,7 +181,7 @@ struct ImportView: View {
             }
             .foregroundStyle(Color.brandPrimary600)
 
-            Text("① 微信/支付宝里导出账单后，如果提示「存到文件」，就先存进系统「文件」App，再回来选「从文件选择」。\n② 更省事的办法：直接在账单页面全选复制，回到这里点「从剪贴板导入」。\n③ 如果系统问你「是否允许粘贴」，请选「允许粘贴」。\n④ 手机上打开「文件」显示为空，说明账单还没存进系统「文件」App。")
+            Text("① 最简单：打开微信/支付宝的账单列表，截图（能看清日期、商户、金额），回来点「从截图识别」选那张图。\n② 文字也行：在账单页长按全选复制，回来点「从剪贴板导入」。\n③ 有 CSV 文件时：先存进系统「文件」App，再点「从文件选择」。\n④ 微信「账单」里导出的 zip 要先解压出 csv，App 不能直接读压缩包。")
                 .font(.system(size: 12))
                 .foregroundStyle(Color.textSecondary)
                 .lineSpacing(4)
@@ -675,10 +707,12 @@ final class ImportViewModel: ObservableObject {
     enum SheetRoute: String, Identifiable {
         case file
         case paste
+        case photo
         var id: String { rawValue }
     }
 
     @Published var activeSheet: SheetRoute?
+    @Published var isRecognizing = false
     /// 一句话识别说明，例如「逗号分隔 · 共 42 行」
     @Published var parseSummary = ""
     @Published var pasteText = ""
@@ -858,6 +892,22 @@ final class ImportViewModel: ObservableObject {
     func importText(_ text: String) {
         let title = pasteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         apply(text: text, fileName: title.isEmpty ? "粘贴导入" : title)
+    }
+
+    /// 识别相册里的账单截图
+    func handlePickedImage(_ image: UIImage) {
+        isRecognizing = true
+        Task {
+            let text = await BillOCRService.recognizeText(in: image)
+            isRecognizing = false
+
+            let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else {
+                errorMessage = "这张图里没识别出文字。截图时请把「日期、商户、金额」一起截进去，尽量别糊、别裁边。"
+                return
+            }
+            apply(text: cleaned, fileName: "截图识别")
+        }
     }
 
     /// 从系统剪贴板读取文本并解析。
