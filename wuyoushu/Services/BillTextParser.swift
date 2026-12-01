@@ -196,44 +196,100 @@ enum BillTextParser {
     static func parseFreeform(_ lines: [String]) -> BillTable? {
         var rows: [[String]] = []
         var pendingTitle = ""
+        var pendingDate: String?
+        var pendingAmount: Double?
+        var pendingIncome: Bool?
+        var pendingAge = 0
+
+        func clearPending() {
+            pendingDate = nil
+            pendingAmount = nil
+            pendingIncome = nil
+            pendingTitle = ""
+            pendingAge = 0
+        }
 
         for line in lines {
             if line.contains("不计收支") || line.contains("中性交易") { continue }
             if line.contains("交易时间") && line.contains("金额") { continue }
             if line.contains("起始时间") || line.contains("导出时间") || line.contains("账单明细") { continue }
 
-            guard let date = extractDate(line) else {
-                // 截图里「美团」「滴滴出行」常常单独占一行，日期和金额在下一行
-                let plain = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !plain.isEmpty, plain.count <= 18,
-                   extractAmount(plain) == nil,
-                   !plain.contains("账单"), !plain.contains("统计"),
-                   !plain.contains("共"), !plain.contains("笔") {
-                    pendingTitle = plain
+            let date = extractDate(line)
+            var rest = line
+            if let date {
+                rest = replaceRange(date.range, in: line, with: " ")
+                if let time = firstMatch("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?", in: rest) {
+                    rest = replaceRange(time.range, in: rest, with: " ")
+                }
+            }
+            let amount = extractAmount(rest)
+
+            // 1. 有日期
+            if let date {
+                if let amount, amount.value > 0 {
+                    rows.append([
+                        date.text,
+                        detectIncome(line: line, amount: amount.value, signed: amount.signed) ? "收入" : "支出",
+                        String(format: "%.2f", amount.value),
+                        categoryText(in: rest, removing: amount.range, fallback: pendingTitle)
+                    ])
+                    clearPending()
+                } else if let value = pendingAmount {
+                    // 截图里金额常被识别在日期上一行
+                    rows.append([
+                        date.text,
+                        (pendingIncome ?? detectIncome(line: line, amount: value, signed: false)) ? "收入" : "支出",
+                        String(format: "%.2f", value),
+                        categoryText(in: rest, removing: nil, fallback: pendingTitle)
+                    ])
+                    clearPending()
+                } else {
+                    pendingDate = date.text
+                    pendingAge = 0
+                    let leftover = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !leftover.isEmpty, leftover.count <= 12 {
+                        pendingTitle = leftover
+                    }
                 }
                 continue
             }
 
-            var rest = replaceRange(date.range, in: line, with: " ")
-            if let time = firstMatch("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?", in: rest) {
-                rest = replaceRange(time.range, in: rest, with: " ")
+            // 2. 没日期但有金额
+            if let amount, amount.value > 0 {
+                if let dateText = pendingDate {
+                    rows.append([
+                        dateText,
+                        detectIncome(line: line, amount: amount.value, signed: amount.signed) ? "收入" : "支出",
+                        String(format: "%.2f", amount.value),
+                        categoryText(in: rest, removing: amount.range, fallback: pendingTitle)
+                    ])
+                    clearPending()
+                } else {
+                    pendingAmount = amount.value
+                    pendingIncome = detectIncome(line: line, amount: amount.value, signed: amount.signed)
+                    pendingAge = 0
+                }
+                continue
             }
 
-            guard let amount = extractAmount(rest), amount.value > 0 else { continue }
-
-            let isIncome = detectIncome(line: line, amount: amount.value, signed: amount.signed)
-            var category = extractCategory(rest, removing: amount.range)
-            if category == "其他", !pendingTitle.isEmpty {
-                category = pendingTitle
+            // 3. 纯文字：大概率是商户名，留给下一行用
+            let plain = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !plain.isEmpty, plain.count <= 18,
+               !plain.contains("账单"), !plain.contains("统计"),
+               !plain.contains("共"), !plain.contains("笔") {
+                pendingTitle = plain
             }
-            if !pendingTitle.isEmpty { pendingTitle = "" }
 
-            rows.append([
-                date.text,
-                isIncome ? "收入" : "支出",
-                String(format: "%.2f", amount.value),
-                category
-            ])
+            // 隔了两行还没等到另一半，就不再拿它去配对，避免错行
+            if pendingDate != nil || pendingAmount != nil {
+                pendingAge += 1
+                if pendingAge > 2 {
+                    pendingDate = nil
+                    pendingAmount = nil
+                    pendingIncome = nil
+                    pendingAge = 0
+                }
+            }
         }
 
         guard !rows.isEmpty else { return nil }
@@ -243,6 +299,15 @@ enum BillTextParser {
             rows: rows,
             summary: "自由文本 · 共 \(rows.count) 条"
         )
+    }
+
+    private static func categoryText(in text: String, removing range: NSRange?, fallback: String) -> String {
+        let target = range ?? NSRange(location: NSNotFound, length: 0)
+        var result = extractCategory(text, removing: target)
+        if result == "其他", !fallback.isEmpty {
+            result = fallback
+        }
+        return result
     }
 
     // MARK: - 正则工具
