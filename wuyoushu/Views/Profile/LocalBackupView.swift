@@ -27,7 +27,7 @@ struct LocalBackupView: View {
     @Environment(\.managedObjectContext) private var context
     @State private var document: LocalBackupDocument?
     @State private var isExporting = false
-    @State private var isImporting = false
+    @State private var showPicker = false
     @State private var pendingRestore: LocalBackupEnvelope?
     @State private var showsRestoreConfirmation = false
     @State private var alertTitle = ""
@@ -47,7 +47,7 @@ struct LocalBackupView: View {
                 }
 
                 Button {
-                    isImporting = true
+                    showPicker = true
                 } label: {
                     Label("选择备份并预览", systemImage: "square.and.arrow.down")
                 }
@@ -90,8 +90,17 @@ struct LocalBackupView: View {
                 showAlert(title: "导出失败", message: error.localizedDescription)
             }
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
-            importBackup(result)
+        .sheet(isPresented: $showPicker) {
+            // iOS 15 上 SwiftUI 的 fileImporter 回调经常不触发，这里用原生 UIDocumentPicker
+            DocumentPicker(
+                contentTypes: [.json, .data],
+                onPick: { url in
+                    showPicker = false
+                    importBackup(from: url)
+                },
+                onCancel: { showPicker = false }
+            )
+            .ignoresSafeArea()
         }
         .confirmationDialog(
             "用此备份覆盖当前全部本地数据？",
@@ -135,9 +144,8 @@ struct LocalBackupView: View {
         }
     }
 
-    private func importBackup(_ result: Result<URL, Error>) {
+    private func importBackup(from url: URL) {
         do {
-            let url = try result.get()
             let hasAccess = url.startAccessingSecurityScopedResource()
             defer {
                 if hasAccess { url.stopAccessingSecurityScopedResource() }
@@ -145,7 +153,10 @@ struct LocalBackupView: View {
             let data = try Data(contentsOf: url)
             pendingRestore = try LocalBackupService.shared.decodeAndValidate(data)
         } catch {
-            showAlert(title: "无法读取备份", message: error.localizedDescription)
+            showAlert(
+                title: "无法读取备份",
+                message: "请确认选择的是本 App 导出的 .json 完整备份文件。\n\n\(error.localizedDescription)"
+            )
         }
     }
 

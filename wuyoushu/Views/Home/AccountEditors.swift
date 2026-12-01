@@ -40,8 +40,11 @@ struct AccountBalanceEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        let value = Double(amountText) ?? 0
-                        store.setBalance(value, for: kind)
+                        // 留空表示「不改动」，避免误触把余额清成 0
+                        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty, let value = Self.parseMoney(trimmed) {
+                            store.setBalance(value, for: kind)
+                        }
                         Haptics.success()
                         dismiss()
                     }
@@ -52,6 +55,18 @@ struct AccountBalanceEditorView: View {
                 amountText = current == 0 ? "" : String(format: "%.2f", current)
             }
         }
+    }
+
+    /// 兼容中文输入法下的小数点与全角数字。
+    static func parseMoney(_ text: String) -> Double? {
+        let normalized = text
+            .replacingOccurrences(of: "，", with: ".")
+            .replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: "。", with: ".")
+            .replacingOccurrences(of: " ", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return nil }
+        return Double(normalized)
     }
 }
 
@@ -69,6 +84,12 @@ struct CreditCardEditorView: View {
     @State private var showDeleteConfirm = false
 
     private var isEditing: Bool { card != nil }
+
+    /// 从存储里取这张卡的最新状态，避免用打开页面时的旧值做累加。
+    private var liveCard: CreditCard? {
+        guard let card else { return nil }
+        return store.accounts.creditCards.first { $0.id == card.id }
+    }
 
     var body: some View {
         NavigationView {
@@ -102,7 +123,7 @@ struct CreditCardEditorView: View {
                 }
 
                 if isEditing {
-                    Section(header: Text("快速还款"), footer: Text("输入本次还款金额，欠款会自动减少。")) {
+                    Section(header: Text("快速还款"), footer: Text("输入本次还款金额，欠款会立即减少，并同步到首页净资产。")) {
                         HStack {
                             Text("还款金额")
                             Spacer()
@@ -112,18 +133,12 @@ struct CreditCardEditorView: View {
                                 .frame(width: 120)
                         }
                         Button {
-                            let amount = Double(repayText) ?? 0
-                            guard amount > 0, let card else { return }
-                            store.repay(cardID: card.id, amount: amount)
-                            let newOwed = max(card.owed - amount, 0)
-                            owedText = String(format: "%.2f", newOwed)
-                            repayText = ""
-                            Haptics.success()
+                            performRepay()
                         } label: {
                             Text("确认还款")
                                 .foregroundStyle(Color.brandPrimary500)
                         }
-                        .disabled((Double(repayText) ?? 0) <= 0)
+                        .disabled((AccountBalanceEditorView.parseMoney(repayText) ?? 0) <= 0)
                     }
 
                     Section {
@@ -159,16 +174,41 @@ struct CreditCardEditorView: View {
                     dismiss()
                 }
                 Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除后这张卡的欠款不再计入净资产，账单记录不受影响。")
             }
         }
     }
 
+    /// 立即还款：以存储里的实时欠款为基准扣减，再把输入框同步成最新欠款，
+    /// 这样连续还款、或还款后又点「保存」都不会把欠款写回旧值。
+    private func performRepay() {
+        guard let card, let amount = AccountBalanceEditorView.parseMoney(repayText), amount > 0 else { return }
+        store.repay(cardID: card.id, amount: amount)
+        if let live = liveCard {
+            owedText = live.owed == 0 ? "" : String(format: "%.2f", live.owed)
+        }
+        repayText = ""
+        Haptics.success()
+    }
+
     private func save() {
+        let trimmedLimit = limitText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedOwed = owedText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 留空表示不改动（编辑态），新增态留空按 0 处理
+        let limit = trimmedLimit.isEmpty
+            ? (liveCard?.limit ?? 0)
+            : (AccountBalanceEditorView.parseMoney(trimmedLimit) ?? liveCard?.limit ?? 0)
+        let owed = trimmedOwed.isEmpty
+            ? (liveCard?.owed ?? 0)
+            : (AccountBalanceEditorView.parseMoney(trimmedOwed) ?? liveCard?.owed ?? 0)
+
         let newCard = CreditCard(
             id: card?.id ?? UUID(),
-            name: name.isEmpty ? "信用卡" : name,
-            limit: Double(limitText) ?? 0,
-            owed: Double(owedText) ?? 0,
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "信用卡" : name,
+            limit: max(limit, 0),
+            owed: max(owed, 0),
             repaymentDay: repaymentDay
         )
         if isEditing {

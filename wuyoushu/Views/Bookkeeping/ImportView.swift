@@ -231,92 +231,141 @@ struct ImportView: View {
     // MARK: - Preview
 
     private var previewSection: some View {
-        VStack(spacing: 0) {
-            // File info
-            HStack {
-                Image(systemName: "doc.text")
-                    .foregroundStyle(.secondary)
-                Text(viewModel.fileModel?.fileName ?? "")
-                    .font(.subheadline)
-                Spacer()
-                Text("\(viewModel.fileModel?.rowCount ?? 0) 条")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .padding()
-            .background(Color.appPageBackground)
-
-            // Column mapping
+        ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("请指定每列对应的字段")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-
-                ScrollView {
-                    VStack(spacing: 16) {
-                        columnMappingRow(title: "日期 *", selection: $viewModel.dateColumnIndex, examples: viewModel.firstRow)
-                        columnMappingRow(title: "金额 *", selection: $viewModel.amountColumnIndex, examples: viewModel.firstRow)
-                        columnMappingRow(title: "类别 *", selection: $viewModel.categoryColumnIndex, examples: viewModel.firstRow)
-                        columnMappingRow(title: "收支类型", selection: $viewModel.typeColumnIndex, examples: viewModel.firstRow, isOptional: true)
-                        columnMappingRow(title: "子类别", selection: $viewModel.subcategoryColumnIndex, examples: viewModel.firstRow, isOptional: true)
-                        columnMappingRow(title: "备注", selection: $viewModel.noteColumnIndex, examples: viewModel.firstRow, isOptional: true)
-                        columnMappingRow(title: "账户", selection: $viewModel.fundAccountColumnIndex, examples: viewModel.firstRow, isOptional: true)
-                        columnMappingRow(title: "商户", selection: $viewModel.merchantColumnIndex, examples: viewModel.firstRow, isOptional: true)
-                    }
-                    .padding()
+                // File info
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.text")
+                        .foregroundStyle(Color.textSecondary)
+                    Text(viewModel.fileModel?.fileName ?? "")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Text("\(viewModel.fileModel?.rowCount ?? 0) 条")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.textSecondary)
                 }
-            }
-
-            // Preview table
-            Text("预览 (前5行)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.top, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.appCardBackground)
+                )
 
-            List {
-                ForEach(Array(viewModel.previewRows.enumerated()), id: \.offset) { index, row in
-                    HStack(spacing: 8) {
-                        Text("\(index + 1)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20)
+                // Column mapping
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 5) {
+                        Text("请指定每列对应的字段")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.textPrimary)
+                        Spacer()
+                        Text("* 为必填")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.textTertiary)
+                    }
 
-                        ForEach(Array(row.enumerated()), id: \.offset) { colIndex, cell in
-                            if colIndex == viewModel.dateColumnIndex ||
-                               colIndex == viewModel.amountColumnIndex ||
-                               colIndex == viewModel.categoryColumnIndex {
-                                Text(cell)
-                                    .font(.caption)
+                    columnMappingRow(title: "日期 *", selection: $viewModel.dateColumnIndex)
+                    columnMappingRow(title: "金额 *", selection: $viewModel.amountColumnIndex)
+                    columnMappingRow(title: "类别 *", selection: $viewModel.categoryColumnIndex)
+                    columnMappingRow(title: "收支类型", selection: $viewModel.typeColumnIndex)
+                    columnMappingRow(title: "子类别", selection: $viewModel.subcategoryColumnIndex)
+                    columnMappingRow(title: "备注", selection: $viewModel.noteColumnIndex)
+                    columnMappingRow(title: "账户", selection: $viewModel.fundAccountColumnIndex)
+                    columnMappingRow(title: "商户", selection: $viewModel.merchantColumnIndex)
+
+                    if viewModel.typeColumnIndex == nil {
+                        Text("没有选择「收支类型」时，所有记录会按支出导入。微信/支付宝账单请选择「收/支」列。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.semanticWarning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.appCardBackground)
+                )
+
+                // Preview table
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("预览（前 5 行）")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.textSecondary)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(viewModel.previewRows.enumerated()), id: \.offset) { index, row in
+                            HStack(spacing: 8) {
+                                Text("\(index + 1)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(Color.textTertiary)
+                                    .frame(width: 16, alignment: .leading)
+                                Text(previewLine(for: row))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.textPrimary)
                                     .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+
+                            if index != viewModel.previewRows.count - 1 {
+                                Divider().background(Color.borderSoft)
                             }
                         }
-                        Spacer()
                     }
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.appCardBackground)
+                    )
                 }
             }
-            .listStyle(.plain)
-            .frame(maxHeight: 200)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
     }
 
-    private func columnMappingRow(title: String, selection: Binding<Int?>, examples: [String], isOptional: Bool = false) -> some View {
-        HStack {
+    /// 只挑出已映射的三列做预览，避免一行塞十几列看不清
+    private func previewLine(for row: [String]) -> String {
+        var parts: [String] = []
+        if let i = viewModel.dateColumnIndex, i < row.count { parts.append(row[i]) }
+        if let i = viewModel.amountColumnIndex, i < row.count { parts.append(row[i]) }
+        if let i = viewModel.categoryColumnIndex, i < row.count { parts.append(row[i]) }
+        if parts.isEmpty { return row.joined(separator: " · ") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func columnMappingRow(title: String, selection: Binding<Int?>) -> some View {
+        let columnCount = max(viewModel.tableHeader.count, viewModel.firstRow.count)
+        return HStack(spacing: 8) {
             Text(title)
-                .font(.subheadline)
-                .frame(width: 90, alignment: .leading)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.textPrimary)
+                .frame(width: 74, alignment: .leading)
 
             Picker("", selection: selection) {
                 Text("未选择").tag(nil as Int?)
-                ForEach(Array(examples.enumerated()), id: \.offset) { index, cell in
-                    Text(cell.isEmpty ? "(空)" : String(cell.prefix(20)))
-                        .tag(index as Int?)
+                ForEach(Array(0..<columnCount), id: \.self) { index in
+                    Text(columnLabel(index: index)).tag(index as Int?)
                 }
             }
             .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func columnLabel(index: Int) -> String {
+        let header = index < viewModel.tableHeader.count
+            ? viewModel.tableHeader[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            : ""
+        let rawSample = index < viewModel.firstRow.count ? viewModel.firstRow[index] : ""
+        let value = rawSample.trimmingCharacters(in: .whitespacesAndNewlines)
+        let samplePart = value.isEmpty ? "空" : String(value.prefix(12))
+        if header.isEmpty { return samplePart }
+        return "\(String(header.prefix(10))) · \(samplePart)"
     }
 
     // MARK: - Matching
@@ -620,7 +669,9 @@ final class ImportViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     @Published var fileModel: ImportFileModel?
+    @Published var tableHeader: [String] = []
     @Published var allRows: [[String]] = []
+    /// 第一条数据行，用于在列映射里展示示例
     @Published var firstRow: [String] = []
     @Published var previewRows: [[String]] = []
 
@@ -688,6 +739,9 @@ final class ImportViewModel: ObservableObject {
     func handleFileSelected(_ url: URL) {
         Task {
             do {
+                // 换文件时先清空上一份文件的列映射，避免列索引串到新文件上
+                resetColumnMapping()
+
                 // Try security-scoped access first (for sandboxed apps)
                 var accessedSecurityScope = false
                 if url.startAccessingSecurityScopedResource() {
@@ -716,26 +770,90 @@ final class ImportViewModel: ObservableObject {
                 }
 
                 let fileModel = try await importService.parseFile(at: workingUrl)
-                self.fileModel = fileModel
 
                 // Load file content
-                let (columns, rows) = try await CsvParser().parse(url: workingUrl)
-                guard !rows.isEmpty else {
+                let (rawColumns, rawRows) = try await CsvParser().parse(url: workingUrl)
+                guard !rawRows.isEmpty || rawColumns.contains(where: { !$0.isEmpty }) else {
                     errorMessage = "文件里没有可读取的数据行。请确认导出的是 CSV 账单文件（Excel 需先另存为 CSV）。"
                     return
                 }
-                self.allRows = rows
-                self.firstRow = columns
-                self.previewRows = Array(rows.prefix(5))
+
+                // 微信/支付宝导出的 CSV 前面会有标题、账号、导出时间、分隔线等说明行，
+                // 真正的表头在中间，必须先定位到表头行，否则列映射全部错位。
+                let located = Self.locateHeader(columns: rawColumns, rows: rawRows)
+                let header = located.header
+                let dataRows = located.rows
+
+                self.fileModel = ImportFileModel(
+                    url: fileModel.url,
+                    fileName: fileModel.fileName,
+                    fileSize: fileModel.fileSize,
+                    rowCount: dataRows.count,
+                    columns: header,
+                    detectedFormat: .csv
+                )
+                guard !dataRows.isEmpty else {
+                    errorMessage = "文件里只有表头，没有可导入的数据行。"
+                    return
+                }
+                self.tableHeader = header
+                self.allRows = dataRows
+                self.firstRow = dataRows.first ?? header
+                self.previewRows = Array(dataRows.prefix(5))
 
                 // Auto-detect columns
-                autoDetectColumns(columns: columns, firstRow: rows.first ?? [])
+                autoDetectColumns(columns: header, firstRow: dataRows.first ?? [])
 
                 step = .preview
             } catch {
                 errorMessage = "读取失败：\(error.localizedDescription)"
             }
         }
+    }
+
+    /// 在前若干行里找出最像表头的一行。
+    /// 判定：非空单元格 ≥ 3，且命中账单常见列名 ≥ 2 个。
+    static func locateHeader(columns: [String], rows: [[String]]) -> (header: [String], rows: [[String]]) {
+        let all = [columns] + rows
+        guard all.count > 1 else { return (columns, rows) }
+
+        let keywords = ["交易时间", "时间", "日期", "金额", "收/支", "收支", "分类", "类别",
+                        "交易对方", "商品", "备注", "账户", "商户", "支付方式", "交易单号", "名称"]
+
+        var bestIndex = 0
+        var bestScore = 0
+        let scanLimit = min(all.count, 40)
+
+        for i in 0..<scanLimit {
+            let row = all[i]
+            let nonEmpty = row.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            // 说明行（"起始时间：xxx 终止时间：xxx"）通常只有 1 个非空单元格
+            guard nonEmpty.count >= 3 else { continue }
+
+            var score = 0
+            for cell in row {
+                let c = cell
+                    .replacingOccurrences(of: "\u{FEFF}", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                // 表头单元格都很短，用长度过滤掉数据行
+                guard !c.isEmpty, c.count <= 12 else { continue }
+                if keywords.contains(where: { c.contains($0) }) { score += 1 }
+            }
+            if score > bestScore {
+                bestScore = score
+                bestIndex = i
+            }
+        }
+
+        // 完全找不到表头：说明整份内容都是数据行，用占位列名，避免把第一行数据当表头吃掉
+        guard bestScore >= 2 else {
+            let width = max(columns.count, rows.first?.count ?? 0)
+            let placeholder = (0..<max(width, 1)).map { "第 \($0 + 1) 列" }
+            return (placeholder, [columns] + rows)
+        }
+        let header = all[bestIndex]
+        let dataRows = bestIndex + 1 < all.count ? Array(all[(bestIndex + 1)...]) : []
+        return (header, dataRows)
     }
 
     /// 把纯文本写成临时 CSV 文件，复用统一的解析流程（文件选择与粘贴导入共用一套逻辑）。
@@ -809,8 +927,8 @@ final class ImportViewModel: ObservableObject {
             invalidDateCount = importService.invalidDateRowCount
             if records.isEmpty {
                 let amountHeader: String = {
-                    guard let idx = amountColumnIndex, idx >= 0, idx < firstRow.count else { return "未知列" }
-                    return firstRow[idx]
+                    guard let idx = amountColumnIndex, idx >= 0, idx < tableHeader.count else { return "未知列" }
+                    return tableHeader[idx]
                 }()
                 errorMessage = "未检测到可导入记录。当前金额列为「\(amountHeader)」，请确认选择的是实际“金额”而非“已退款金额”等辅助列。"
                 importSuccess = false
@@ -903,11 +1021,36 @@ final class ImportViewModel: ObservableObject {
         }
     }
 
+    private func resetColumnMapping() {
+        dateColumnIndex = nil
+        amountColumnIndex = nil
+        typeColumnIndex = nil
+        categoryColumnIndex = nil
+        subcategoryColumnIndex = nil
+        noteColumnIndex = nil
+        fundAccountColumnIndex = nil
+        merchantColumnIndex = nil
+        userMappings = [:]
+        importRecords = []
+        autoMatchedResults = []
+        unmatchedCategories = []
+    }
+
     private func autoDetectColumns(columns: [String], firstRow: [String]) {
         for (index, header) in columns.enumerated() {
             let lower = normalizedHeader(header)
 
-            if typeColumnIndex == nil && (lower == "类型" || lower.contains("收支类型") || lower == "type") {
+            if typeColumnIndex == nil && (
+                lower == "收/支" ||
+                lower == "收/付" ||
+                lower == "收支" ||
+                lower == "类型" ||
+                lower == "type" ||
+                lower.contains("收支") ||
+                lower.contains("资金流向") ||
+                lower.contains("借贷标志") ||
+                lower.contains("借贷类型")
+            ) {
                 typeColumnIndex = index
             } else if dateColumnIndex == nil && (lower.contains("日期") || lower.contains("date") || lower.contains("时间")) {
                 dateColumnIndex = index
@@ -922,17 +1065,27 @@ final class ImportViewModel: ObservableObject {
             } else if categoryColumnIndex == nil && (
                 lower == "分类" ||
                 lower == "类别" ||
+                lower == "交易分类" ||
                 (lower.contains("category") && !lower.contains("sub"))
             ) {
                 categoryColumnIndex = index
             } else if subcategoryColumnIndex == nil && (lower.contains("子类别") || lower.contains("子分类") || lower.contains("sub")) {
                 subcategoryColumnIndex = index
-            } else if noteColumnIndex == nil && (lower.contains("备注") || lower.contains("note") || lower.contains("描述")) {
+            } else if noteColumnIndex == nil && (lower.contains("备注") || lower.contains("note") || lower.contains("描述") || lower.contains("商品") || lower.contains("说明")) {
                 noteColumnIndex = index
-            } else if fundAccountColumnIndex == nil && (lower.contains("账户") || lower.contains("account") || lower.contains("钱包")) {
+            } else if fundAccountColumnIndex == nil && (lower.contains("账户") || lower.contains("account") || lower.contains("钱包") || lower.contains("支付方式") || lower.contains("付款方式")) {
                 fundAccountColumnIndex = index
-            } else if merchantColumnIndex == nil && (lower.contains("商户") || lower.contains("merchant") || lower.contains("商家")) {
+            } else if merchantColumnIndex == nil && (lower.contains("商户") || lower.contains("merchant") || lower.contains("商家") || lower.contains("交易对方") || lower.contains("对方")) {
                 merchantColumnIndex = index
+            }
+        }
+
+        // 没有独立分类列时，用商户/说明作为类别名的来源，至少让每条记录有名字
+        if categoryColumnIndex == nil {
+            if let merchant = merchantColumnIndex {
+                categoryColumnIndex = merchant
+            } else if let note = noteColumnIndex {
+                categoryColumnIndex = note
             }
         }
     }

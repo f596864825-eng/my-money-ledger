@@ -162,8 +162,9 @@ final class ImportExportService: ObservableObject {
     /// 解析 CSV 文件并返回表头与数据行
     func parseFile(at url: URL) async throws -> ImportFileModel {
         let fileName = url.lastPathComponent
-        guard url.pathExtension.lowercased() == "csv" else {
-            throw ImportError.parseError("账单导入目前只支持 CSV，请先将 Excel 文件另存为 CSV 后重试")
+        let ext = url.pathExtension.lowercased()
+        guard ["csv", "txt", "tsv", ""].contains(ext) else {
+            throw ImportError.parseError("账单导入目前支持 CSV / 文本文件，请先将 Excel 文件另存为 CSV 后重试")
         }
         let fileSize = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64 ?? 0
         let (columns, rows) = try await CsvParser().parse(url: url)
@@ -192,7 +193,9 @@ final class ImportExportService: ObservableObject {
         invalidDateRowCount = 0
 
         for (index, row) in rows.enumerated() where index >= startRowIndex {
-            guard let amount = parseAmount(row[safe: columnMapping.amountColumn]), amount > 0 else {
+            // 金额列可能出现 "-12.34"、"(12.34)"，取绝对值后再按「收/支」列判断方向
+            guard let rawAmount = parseAmount(row[safe: columnMapping.amountColumn]),
+                  abs(rawAmount) > 0 else {
                 continue
             }
             guard let date = parseDate(row[safe: columnMapping.dateColumn]) else {
@@ -200,13 +203,15 @@ final class ImportExportService: ObservableObject {
                 continue
             }
 
+            let typeRaw = columnMapping.typeColumn.flatMap { row[safe: $0] }
+            let direction = Self.resolveDirection(rawValue: typeRaw)
+            // 「不计收支」的转账/理财申赎等行不计入收入或支出，直接跳过
+            if direction == .neutral { continue }
+
             let record = ImportBillRecord(
                 date: date,
-                amount: amount,
-                isIncome: columnMapping.typeColumn.flatMap { row[safe: $0] }.map { val in
-                    let t = val.trimmingCharacters(in: .whitespaces)
-                    return t == "收入" || t.lowercased() == "income" || t.contains("收入")
-                } ?? false,
+                amount: abs(rawAmount),
+                isIncome: direction == .income,
                 categoryName: row[safe: columnMapping.categoryColumn] ?? "",
                 subcategoryName: row[safe: columnMapping.subcategoryColumn],
                 note: row[safe: columnMapping.noteColumn],
@@ -218,6 +223,35 @@ final class ImportExportService: ObservableObject {
         }
 
         return records
+    }
+
+    /// 收入 / 支出方向。微信与支付宝账单的「收/支」列取值是 收入、支出、/（不计收支）。
+    enum ImportDirection {
+        case income
+        case expense
+        case neutral
+    }
+
+    static func resolveDirection(rawValue: String?) -> ImportDirection {
+        let raw = (rawValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.isEmpty {
+            let t = raw.lowercased()
+            if t.contains("不计") || t.contains("不参与") || t == "/" || t.contains("中性交易") {
+                return .neutral
+            }
+            if t.contains("收入") || t.contains("入账") || t.contains("收款")
+                || t.contains("贷方") || t == "贷" || t == "收"
+                || t == "in" || t == "credit" || t == "+" {
+                return .income
+            }
+            if t.contains("支出") || t.contains("出账") || t.contains("付款")
+                || t.contains("借方") || t == "借" || t == "支"
+                || t == "out" || t == "debit" || t == "-" {
+                return .expense
+            }
+        }
+        // 没有收支类型信息时，以支出处理（与历史行为保持一致，避免把普通支出账单算成收入）
+        return .expense
     }
 
     // MARK: - Category Matching

@@ -69,6 +69,7 @@ final class AppearanceSettings: ObservableObject {
             }
         }
 
+        ThemeManager.shared.followsSystem = (appearanceMode == .system)
         ThemeManager.shared.current = desiredDark ? .night : .day
     }
 }

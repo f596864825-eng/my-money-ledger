@@ -23,9 +23,9 @@ final class MoneyAccountStore: ObservableObject {
     private func persist() {
         guard let data = try? JSONEncoder().encode(accounts) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
-        let snapshot = accounts
-        accounts = snapshot          // 触发 @Published，刷新 @ObservedObject 订阅者
-        objectWillChange.send()
+        // 结构体成员修改（accounts.assetBalances[k] = v）会先 get 再 set，
+        // @Published 的 willSet 已经通知过 @ObservedObject 订阅者。
+        // 这里只需要补一次 changed，让 FinanceOverviewViewModel 这类订阅者刷新。
         changed.send()
     }
 

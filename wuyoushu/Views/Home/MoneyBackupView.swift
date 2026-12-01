@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct MoneyBackupView: View {
     @State private var document: MoneyBackupDocument?
     @State private var isExporting = false
-    @State private var isImporting = false
+    @State private var showPicker = false
     @State private var pendingAccounts: MoneyAccounts?
     @State private var pendingDate: Date?
     @State private var showsRestoreConfirmation = false
@@ -29,7 +29,7 @@ struct MoneyBackupView: View {
                 }
 
                 Button {
-                    isImporting = true
+                    showPicker = true
                 } label: {
                     Label("从备份恢复", systemImage: "square.and.arrow.down")
                 }
@@ -69,8 +69,17 @@ struct MoneyBackupView: View {
                 showAlert(title: "导出失败", message: error.localizedDescription)
             }
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
-            importBackup(result)
+        .sheet(isPresented: $showPicker) {
+            // 与账单导入一致：用原生 UIDocumentPicker，iOS 15 上 fileImporter 回调经常不触发
+            DocumentPicker(
+                contentTypes: [.json, .data],
+                onPick: { url in
+                    showPicker = false
+                    importBackup(from: url)
+                },
+                onCancel: { showPicker = false }
+            )
+            .ignoresSafeArea()
         }
         .confirmationDialog(
             "用此备份覆盖当前账户数据？",
@@ -123,13 +132,12 @@ struct MoneyBackupView: View {
         isExporting = true
     }
 
-    private func importBackup(_ result: Result<URL, Error>) {
+    private func importBackup(from url: URL) {
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if hasAccess { url.stopAccessingSecurityScopedResource() }
+        }
         do {
-            let url = try result.get()
-            let hasAccess = url.startAccessingSecurityScopedResource()
-            defer {
-                if hasAccess { url.stopAccessingSecurityScopedResource() }
-            }
             let data = try Data(contentsOf: url)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .millisecondsSince1970
@@ -141,7 +149,10 @@ struct MoneyBackupView: View {
             pendingAccounts = envelope.accounts
             pendingDate = envelope.exportedAt
         } catch {
-            showAlert(title: "无法读取备份", message: error.localizedDescription)
+            showAlert(
+                title: "无法读取备份",
+                message: "请确认选择的是「我的钱-账户备份」导出的 .json 文件。\n\n\(error.localizedDescription)"
+            )
         }
     }
 

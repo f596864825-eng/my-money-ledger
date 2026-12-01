@@ -92,6 +92,10 @@ extension Color {
     static let homeHeroGradientBottom = adaptive(light: "3F8F7B", dark: "235C4D")
 
     // MARK: - Mint Card（浅绿卡片，承载深色文字）
+    // MARK: - 主操作按钮（稳定、不刺眼，配白字）
+    static let actionPrimary = adaptive(light: "3E8C79", dark: "3A8C76")
+    static let actionPrimaryPressed = adaptive(light: "347864", dark: "317A66")
+
     static let mintCardTop = adaptive(light: "EAF3EA", dark: "1F2A24")
     static let mintCardBottom = adaptive(light: "DEEDE2", dark: "18211C")
     static let mintAccent = adaptive(light: "4E9C87", dark: "6FCDB2")

@@ -14,13 +14,29 @@ final class FinanceOverviewViewModel: ObservableObject {
     @Published var cumulativeNet: Double = 0
     @Published var accounts: MoneyAccounts = .default
 
-    private var cancellable: AnyCancellable?
+    private var cancellables = Set<AnyCancellable>()
 
     init() {
-        cancellable = MoneyAccountStore.shared.changed
+        MoneyAccountStore.shared.changed
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshAccounts() }
+            .store(in: &cancellables)
+
+        // 记账、删除、导入后 CoreData 会保存；保存后立刻重算本月/累计收支，
+        // 不依赖 onAppear，避免从「记一笔」返回首页时数字还是旧的。
+        NotificationCenter.default
+            .publisher(for: .NSManagedObjectContextDidSave)
+            .receive(on: DispatchQueue.main)
+            .debounce(for: .milliseconds(150), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reloadFromStore() }
+            .store(in: &cancellables)
+
         refreshAccounts()
+    }
+
+    /// 用主上下文的当前数据重算收支。
+    private func reloadFromStore() {
+        loadTransactions(from: PersistenceController.shared.container.viewContext)
     }
 
     private func refreshAccounts() {
@@ -31,7 +47,7 @@ final class FinanceOverviewViewModel: ObservableObject {
         totalDebt = a.totalDebt
     }
 
-    /// 从 CoreData 读取本月与累计收支。账户余额由用户手动维护（期初余额 + 自行调整），
+    /// 从 CoreData 读取本月与累计收支。账户余额由用户手动维护（填当前实际余额），
     /// 这里的收支统计与账户余额相互独立，避免重复计算。
     func loadTransactions(from context: NSManagedObjectContext) {
         let now = Date()
@@ -39,6 +55,7 @@ final class FinanceOverviewViewModel: ObservableObject {
         let endOfMonth = now.endOfMonth
 
         let allRequest: NSFetchRequest<BookkeepingTransaction> = BookkeepingTransaction.fetchRequest()
+        allRequest.sortDescriptors = nil
         do {
             let all = try context.fetch(allRequest)
             cumulativeNet = all.reduce(0) { $0 + $1.signedAmount }

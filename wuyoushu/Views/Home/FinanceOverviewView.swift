@@ -8,8 +8,6 @@ struct FinanceOverviewView: View {
     @Environment(\.managedObjectContext) private var viewContext
     @EnvironmentObject private var router: AppRouter
     @StateObject private var vm = FinanceOverviewViewModel()
-    private let accountStore = MoneyAccountStore.shared
-    @State private var showAccountEditor = false
     @State private var editingKind: MoneyAccountKind?
     @State private var showCardEditor = false
     @State private var editingCard: CreditCard?
@@ -42,10 +40,8 @@ struct FinanceOverviewView: View {
             .navigationBarHidden(true)
         }
         .onAppear { vm.loadTransactions(from: viewContext) }
-        .sheet(isPresented: $showAccountEditor) {
-            if let kind = editingKind {
-                AccountBalanceEditorView(kind: kind)
-            }
+        .sheet(item: $editingKind) { kind in
+            AccountBalanceEditorView(kind: kind)
         }
         .sheet(isPresented: $showCardEditor) {
             CreditCardEditorView(card: editingCard)
@@ -61,7 +57,7 @@ struct FinanceOverviewView: View {
     private var header: some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.brandPrimary500)
+                .fill(Color.actionPrimary)
                 .frame(width: 34, height: 34)
                 .overlay(
                     Image(systemName: "book.closed.fill")
@@ -83,8 +79,8 @@ struct FinanceOverviewView: View {
             HStack(spacing: 8) {
                 headerIconButton("externaldrive") { showBackup = true }
                 headerIconButton("gearshape") {
-                    editingKind = .cash
-                    showAccountEditor = true
+                    // 齿轮 = 设置，跳到「我的」页的设置入口
+                    router.selectedTab = .profile
                 }
             }
         }
@@ -190,7 +186,7 @@ struct FinanceOverviewView: View {
             .frame(height: 52)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.brandPrimary500)
+                    .fill(Color.actionPrimary)
             )
         }
         .buttonStyle(PressableButtonStyle(scale: 0.97))
@@ -241,7 +237,7 @@ struct FinanceOverviewView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(title: "账户余额", systemImage: "wallet.bifold")
             VStack(spacing: 0) {
-                ForEach(assetKinds, id: \.self) { kind in
+                ForEach(assetKinds) { kind in
                     accountRow(kind: kind)
                     if kind != assetKinds.last {
                         Divider()
@@ -249,6 +245,13 @@ struct FinanceOverviewView: View {
                             .padding(.leading, 58)
                     }
                 }
+                Text("余额请按各账户「现在实际有多少钱」填写，首页净资产据此计算。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 4)
+                    .padding(.bottom, 12)
             }
             .dsGroupCard()
         }
@@ -259,7 +262,6 @@ struct FinanceOverviewView: View {
         Button {
             Haptics.selection()
             editingKind = kind
-            showAccountEditor = true
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: kind.icon)
@@ -271,7 +273,7 @@ struct FinanceOverviewView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.textPrimary)
                 Spacer()
-                Text(formatMoney(accountStore.balance(for: kind)))
+                Text(formatMoney(vm.accounts.assetBalances[kind] ?? 0))
                     .font(.dsAmount(16, weight: .semibold))
                     .foregroundStyle(Color.textPrimary)
                 Image(systemName: "chevron.right")

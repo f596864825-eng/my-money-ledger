@@ -24,6 +24,11 @@ final class ThemeManager: ObservableObject {
     static let shared = ThemeManager()
 
     private let storageKey = "app.appearance.theme.v1"
+    private let modeKey = "appearanceMode"
+    static let followSystemRawValue = "跟随系统"
+
+    /// 是否跟随系统深浅色。为 true 时根视图不强制 colorScheme，系统切换即生效。
+    @Published var followsSystem: Bool
 
     @Published var current: AppTheme {
         didSet {
@@ -40,12 +45,21 @@ final class ThemeManager: ObservableObject {
             // 首次启动：跟随系统深浅色
             current = UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .night : .day
         }
+        let savedMode = UserDefaults.standard.string(forKey: modeKey)
+        followsSystem = (savedMode == nil || savedMode == Self.followSystemRawValue)
     }
 
     var isNight: Bool { current == .night }
 
+    /// 根视图使用的强制配色。跟随系统时返回 nil，交给系统决定。
+    var preferredScheme: ColorScheme? {
+        if followsSystem { return nil }
+        return current.isDark ? .dark : .light
+    }
+
     /// 按系统深浅色自动选择皮肤（用于「跟随系统」）。
     func applySystemAppearance() {
+        followsSystem = true
         current = UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .night : .day
     }
 }

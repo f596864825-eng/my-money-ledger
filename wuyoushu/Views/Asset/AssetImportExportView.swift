@@ -35,19 +35,17 @@ struct AssetImportExportView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .fileImporter(
-                isPresented: $viewModel.showingFilePicker,
-                allowedContentTypes: [UTType.commaSeparatedText, UTType.plainText],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    if let url = urls.first {
+            .sheet(isPresented: $viewModel.showingFilePicker) {
+                // iOS 15 上 SwiftUI 的 fileImporter 回调经常不触发，统一用原生 UIDocumentPicker
+                DocumentPicker(
+                    contentTypes: [UTType.commaSeparatedText, UTType.plainText, UTType.data],
+                    onPick: { url in
+                        viewModel.showingFilePicker = false
                         Task { await viewModel.handleFileSelected(url) }
-                    }
-                case .failure(let error):
-                    viewModel.errorMessage = error.localizedDescription
-                }
+                    },
+                    onCancel: { viewModel.showingFilePicker = false }
+                )
+                .ignoresSafeArea()
             }
             .alert("错误", isPresented: .constant(viewModel.errorMessage != nil)) {
                 Button("确定") { viewModel.errorMessage = nil }

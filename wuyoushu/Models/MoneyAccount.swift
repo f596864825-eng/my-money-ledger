@@ -2,7 +2,9 @@ import Foundation
 
 /// 资金账户类型。资产类账户为正余额（你有多少钱），
 /// 负债类账户（信用卡/花呗）为正欠款（你欠多少钱）。
-enum MoneyAccountKind: String, Codable, CaseIterable {
+enum MoneyAccountKind: String, Codable, CaseIterable, Identifiable {
+    var id: String { rawValue }
+
     case cash
     case wechat
     case alipay
@@ -82,6 +84,23 @@ struct CreditCard: Codable, Identifiable, Hashable {
         guard limit > 0 else { return 0 }
         return min(max(owed / limit, 0), 1)
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, limit, owed, repaymentDay, note
+    }
+
+    /// 合成的解码不会走 init，这里补一次还款日的范围修正，
+    /// 避免备份文件里的 0 / 99 直接显示成「每月 0 日还款」。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        limit = try c.decodeIfPresent(Double.self, forKey: .limit) ?? 0
+        owed = try c.decodeIfPresent(Double.self, forKey: .owed) ?? 0
+        let rawDay = try c.decodeIfPresent(Int.self, forKey: .repaymentDay) ?? 1
+        repaymentDay = min(max(rawDay, 1), 31)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+    }
 }
 
 /// 资产类账户的余额
@@ -94,6 +113,32 @@ struct AssetBalance: Codable, Hashable {
 struct MoneyAccounts: Codable {
     var assetBalances: [MoneyAccountKind: Double] = [:]
     var creditCards: [CreditCard] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case assetBalances
+        case creditCards
+    }
+
+    init() {}
+
+    /// 容错解码：早先版本把字典直接编码成扁平数组，这里两种形式都接受。
+    /// 单条数据坏掉时只丢那一条，不再导致整份账户数据回退成 0。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+
+        var balances: [MoneyAccountKind: Double] = [:]
+        if let decoded = try? c.decode([MoneyAccountKind: Double].self, forKey: .assetBalances) {
+            balances = decoded
+        } else if let raw = try? c.decode([String: Double].self, forKey: .assetBalances) {
+            for (key, value) in raw {
+                if let kind = MoneyAccountKind(rawValue: key) {
+                    balances[kind] = value
+                }
+            }
+        }
+        assetBalances = balances
+        creditCards = (try? c.decode([CreditCard].self, forKey: .creditCards)) ?? []
+    }
 
     // MARK: - 默认数据
     static var `default`: MoneyAccounts {

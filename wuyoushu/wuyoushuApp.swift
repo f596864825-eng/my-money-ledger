@@ -532,7 +532,7 @@ struct AssetLifeApp: App {
                 _ = ShortcutUserActivityBridge.handle(activity, source: "onContinue(recordFromScreenshot)")
             }
             .environment(\.managedObjectContext, persistenceController.container.viewContext)
-            .preferredColorScheme(theme.current.isDark ? .dark : .light)
+            .preferredColorScheme(theme.preferredScheme)
             } else {
                 PersistenceRecoveryView(controller: persistenceController)
             }
