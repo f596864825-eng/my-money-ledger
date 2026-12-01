@@ -11,6 +11,7 @@ struct FinanceOverviewView: View {
     @State private var editingKind: MoneyAccountKind?
     @State private var showCardEditor = false
     @State private var editingCard: CreditCard?
+    @State private var showBackup = false
 
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
@@ -42,6 +43,11 @@ struct FinanceOverviewView: View {
         .sheet(isPresented: $showCardEditor) {
             CreditCardEditorView(card: editingCard)
         }
+        .sheet(isPresented: $showBackup) {
+            NavigationView {
+                MoneyBackupView()
+            }
+        }
     }
 
     // MARK: - Header
@@ -56,18 +62,32 @@ struct FinanceOverviewView: View {
                     .foregroundStyle(Color.textPrimary)
             }
             Spacer()
-            Button {
-                Haptics.selection()
-                showAccountEditor = true
-                editingKind = .cash
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.brandPrimary500)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.brandPrimary500.opacity(0.1)))
+            HStack(spacing: 8) {
+                Button {
+                    Haptics.selection()
+                    showBackup = true
+                } label: {
+                    Image(systemName: "externaldrive")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.brandPrimary500)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Color.brandPrimary500.opacity(0.1)))
+                }
+                .buttonStyle(PressableButtonStyle())
+
+                Button {
+                    Haptics.selection()
+                    showAccountEditor = true
+                    editingKind = .cash
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Color.brandPrimary500)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Color.brandPrimary500.opacity(0.1)))
+                }
+                .buttonStyle(PressableButtonStyle())
             }
-            .buttonStyle(PressableButtonStyle())
         }
     }
 

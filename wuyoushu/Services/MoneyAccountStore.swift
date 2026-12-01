@@ -84,4 +84,47 @@ final class MoneyAccountStore: ObservableObject {
         accounts = .default
         persist()
     }
+
+    // MARK: - 备份 / 恢复
+
+    /// 把账户余额和信用卡欠款打包成一个可导出的文件。
+    static let backupFormatVersion = 1
+
+    func exportBackupData() -> Data? {
+        let envelope = MoneyBackupEnvelope(
+            formatVersion: Self.backupFormatVersion,
+            exportedAt: Date(),
+            accounts: accounts
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        return try? encoder.encode(envelope)
+    }
+
+    /// 从备份文件恢复账户数据。成功返回 true。
+    @discardableResult
+    func importBackupData(_ data: Data) -> Bool {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        guard let envelope = try? decoder.decode(MoneyBackupEnvelope.self, from: data),
+              envelope.formatVersion == Self.backupFormatVersion else {
+            return false
+        }
+        restoreAccounts(envelope.accounts)
+        return true
+    }
+
+    /// 用快照整体替换账户数据（供备份恢复使用）。
+    func restoreAccounts(_ snapshot: MoneyAccounts) {
+        accounts = snapshot
+        persist()
+    }
+}
+
+/// 账户数据备份文件格式。仅存本机，导出后由用户自己保管。
+struct MoneyBackupEnvelope: Codable {
+    let formatVersion: Int
+    let exportedAt: Date
+    let accounts: MoneyAccounts
 }
