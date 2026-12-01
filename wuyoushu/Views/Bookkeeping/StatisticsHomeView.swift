@@ -37,6 +37,7 @@ struct StatisticsHomeView: View {
     private var allTransactions: FetchedResults<BookkeepingTransaction>
 
     @State private var selectedSection: StatisticsSection = .trend
+    @State private var showHistory = false
     @State private var previousSection: StatisticsSection = .trend
     @State private var selectedRankType: StatisticsRankType = .expense
     @Namespace private var selectorNamespace
@@ -178,6 +179,28 @@ struct StatisticsHomeView: View {
             }
             .background(Color.appPageBackground)
             .navigationTitle("统计")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        Haptics.selection()
+                        showHistory = true
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "list.bullet")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("明细")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(Color.brandPrimary600)
+                    }
+                }
+            }
+            .sheet(isPresented: $showHistory) {
+                NavigationView {
+                    MoneyHistoryView(initialMonth: viewModel.selectedMonth)
+                }
+                .navigationViewStyle(.stack)
+            }
             .onAppear {
                 reloadStatistics()
             }

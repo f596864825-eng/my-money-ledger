@@ -8,10 +8,24 @@ struct FinanceOverviewView: View {
     @Environment(\.managedObjectContext) private var viewContext
     @EnvironmentObject private var router: AppRouter
     @StateObject private var vm = FinanceOverviewViewModel()
-    @State private var editingKind: MoneyAccountKind?
-    @State private var showCardEditor = false
-    @State private var editingCard: CreditCard?
-    @State private var showBackup = false
+    /// iOS 15 上同一个视图挂多个 .sheet 会互相抢占，统一收成一个路由。
+    @State private var activeSheet: HomeSheet?
+
+    private enum HomeSheet: Identifiable {
+        case account(MoneyAccountKind)
+        case card(CreditCard?)
+        case backup
+        case history
+
+        var id: String {
+            switch self {
+            case .account(let kind): return "account-\(kind.rawValue)"
+            case .card(let card): return "card-\(card?.id.uuidString ?? "new")"
+            case .backup: return "backup"
+            case .history: return "history"
+            }
+        }
+    }
 
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
@@ -41,15 +55,21 @@ struct FinanceOverviewView: View {
             .navigationBarHidden(true)
         }
         .onAppear { vm.loadTransactions(from: viewContext) }
-        .sheet(item: $editingKind) { kind in
-            AccountBalanceEditorView(kind: kind)
-        }
-        .sheet(isPresented: $showCardEditor) {
-            CreditCardEditorView(card: editingCard)
-        }
-        .sheet(isPresented: $showBackup) {
-            NavigationView {
-                MoneyBackupView()
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .account(let kind):
+                AccountBalanceEditorView(kind: kind)
+            case .card(let card):
+                CreditCardEditorView(card: card)
+            case .backup:
+                NavigationView {
+                    MoneyBackupView()
+                }
+            case .history:
+                NavigationView {
+                    MoneyHistoryView()
+                }
+                .navigationViewStyle(.stack)
             }
         }
     }
@@ -78,7 +98,7 @@ struct FinanceOverviewView: View {
             Spacer()
 
             HStack(spacing: 8) {
-                headerIconButton("externaldrive") { showBackup = true }
+                headerIconButton("externaldrive") { activeSheet = .backup }
                 headerIconButton("gearshape") {
                     // 齿轮 = 设置，跳到「我的」页的设置入口
                     router.selectedTab = .profile
@@ -236,7 +256,32 @@ struct FinanceOverviewView: View {
     // MARK: - Recent Transactions
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "最近记账", systemImage: "list.bullet.rectangle")
+            HStack(spacing: 6) {
+                Image(systemName: "list.bullet.rectangle")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary600)
+                Text("最近记账")
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.textPrimary)
+                Spacer()
+                Button {
+                    Haptics.selection()
+                    activeSheet = .history
+                } label: {
+                    HStack(spacing: 2) {
+                        Text("往日明细")
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(Color.brandPrimary600)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.brandPrimary500.opacity(0.12)))
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.94))
+            }
+            .padding(.horizontal, 2)
 
             if vm.recentTransactions.isEmpty {
                 Button {
@@ -267,6 +312,30 @@ struct FinanceOverviewView: View {
                                 .padding(.leading, 52)
                         }
                     }
+
+                    Divider()
+                        .background(Color.borderSoft)
+
+                    Button {
+                        Haptics.selection()
+                        activeSheet = .history
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("按月查看往日明细")
+                                .font(.system(size: 13, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Color.textTertiary)
+                        }
+                        .foregroundStyle(Color.brandPrimary600)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.99))
                 }
                 .dsGroupCard()
             }
@@ -335,7 +404,7 @@ struct FinanceOverviewView: View {
     private func accountRow(kind: MoneyAccountKind) -> some View {
         Button {
             Haptics.selection()
-            editingKind = kind
+            activeSheet = .account(kind)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: kind.icon)
@@ -365,8 +434,7 @@ struct FinanceOverviewView: View {
     private var creditCardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(title: "信用卡 / 花呗", systemImage: "creditcard", action: {
-                editingCard = nil
-                showCardEditor = true
+                activeSheet = .card(nil)
             })
 
             if vm.accounts.creditCards.isEmpty {
@@ -383,8 +451,7 @@ struct FinanceOverviewView: View {
     private func creditCardRow(_ card: CreditCard) -> some View {
         Button {
             Haptics.selection()
-            editingCard = card
-            showCardEditor = true
+            activeSheet = .card(card)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -426,8 +493,7 @@ struct FinanceOverviewView: View {
     private var emptyCard: some View {
         Button {
             Haptics.selection()
-            editingCard = nil
-            showCardEditor = true
+            activeSheet = .card(nil)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill")
