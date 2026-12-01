@@ -18,8 +18,8 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Select Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | head -1)"
+      - name: Show Xcode
+        run: xcode-select -p && xcodebuild -version
 
       - name: Archive unsigned
         run: |
@@ -29,7 +29,7 @@ jobs:
             -scheme AssetLife \
             -configuration Release \
             -archivePath "$PWD/build/AssetLife.xcarchive" \
-            -destination "generic/platform=iOS" \
+            -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
