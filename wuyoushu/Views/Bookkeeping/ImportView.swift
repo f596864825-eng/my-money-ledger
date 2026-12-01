@@ -42,19 +42,21 @@ struct ImportView: View {
                     }
                 }
             }
-            .sheet(isPresented: $viewModel.showFilePicker) {
-                DocumentPicker(
-                    contentTypes: [.commaSeparatedText, .plainText, .text, .data],
-                    onPick: { url in
-                        viewModel.showFilePicker = false
-                        viewModel.handleFileSelected(url)
-                    },
-                    onCancel: { viewModel.showFilePicker = false }
-                )
-                .ignoresSafeArea()
-            }
-            .sheet(isPresented: $viewModel.showPasteSheet) {
-                pasteSheet
+            .sheet(item: $viewModel.activeSheet) { route in
+                switch route {
+                case .file:
+                    DocumentPicker(
+                        contentTypes: [.commaSeparatedText, .plainText, .text, .data],
+                        onPick: { url in
+                            viewModel.activeSheet = nil
+                            viewModel.handleFileSelected(url)
+                        },
+                        onCancel: { viewModel.activeSheet = nil }
+                    )
+                    .ignoresSafeArea()
+                case .paste:
+                    pasteSheet
+                }
             }
             .alert("错误", isPresented: .init(
                 get: { viewModel.errorMessage != nil },
@@ -92,10 +94,10 @@ struct ImportView: View {
                     }
                     importActionButton(title: "粘贴文本导入", icon: "text.cursor", isPrimary: false) {
                         viewModel.pasteText = ""
-                        viewModel.showPasteSheet = true
+                        viewModel.activeSheet = .paste
                     }
                     importActionButton(title: "从文件选择", icon: "folder.fill", isPrimary: false) {
-                        viewModel.showFilePicker = true
+                        viewModel.activeSheet = .file
                     }
                 }
                 .padding(.horizontal, 22)
@@ -192,7 +194,7 @@ struct ImportView: View {
                 .frame(maxHeight: .infinity)
 
                 Button {
-                    viewModel.showPasteSheet = false
+                    viewModel.activeSheet = nil
                     viewModel.importText(viewModel.pasteText)
                 } label: {
                     Text("解析并预览")
@@ -215,7 +217,7 @@ struct ImportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("取消") { viewModel.showPasteSheet = false }
+                    Button("取消") { viewModel.activeSheet = nil }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("粘贴") {
@@ -254,6 +256,13 @@ struct ImportView: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(Color.appCardBackground)
                 )
+
+                if !viewModel.parseSummary.isEmpty {
+                    Text("识别结果：\(viewModel.parseSummary)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 // Column mapping
                 VStack(alignment: .leading, spacing: 10) {
@@ -663,8 +672,15 @@ final class ImportViewModel: ObservableObject {
     }
 
     @Published var step: Step = .selectFile
-    @Published var showFilePicker = false
-    @Published var showPasteSheet = false
+    enum SheetRoute: String, Identifiable {
+        case file
+        case paste
+        var id: String { rawValue }
+    }
+
+    @Published var activeSheet: SheetRoute?
+    /// 一句话识别说明，例如「逗号分隔 · 共 42 行」
+    @Published var parseSummary = ""
     @Published var pasteText = ""
     @Published var pasteTitle = ""
     @Published var errorMessage: String?
@@ -738,78 +754,120 @@ final class ImportViewModel: ObservableObject {
     }
 
     func handleFileSelected(_ url: URL) {
-        Task {
-            do {
-                // 换文件时先清空上一份文件的列映射，避免列索引串到新文件上
+        Task { await loadFile(url) }
+    }
+
+    private func loadFile(_ url: URL) async {
+        resetColumnMapping()
+
+        var accessed = false
+        if url.startAccessingSecurityScopedResource() { accessed = true }
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+
+        let ext = url.pathExtension.lowercased()
+        if ext == "zip" {
+            errorMessage = "这是压缩包。微信/支付宝导出的账单是 zip，需要先解压出里面的 CSV 再导入。"
+            return
+        }
+        if !["csv", "txt", "tsv", ""].contains(ext) {
+            errorMessage = "这个格式（.\(ext)）暂时读不了。请把账单存成 CSV / TXT 再试，或直接复制文字用「从剪贴板导入」。"
+            return
+        }
+
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+            errorMessage = "这个文件读不到内容（大小是 0）。如果刚下载完，等两秒再试；也可以改用「从剪贴板导入」。"
+            return
+        }
+        guard let text = BillTextParser.decode(data),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorMessage = "文件里没有文字内容（可能是 Excel 表格或图片）。请导出为 CSV，或复制文字后用「从剪贴板导入」。"
+            return
+        }
+
+        apply(text: text, fileName: url.lastPathComponent, fileSize: Int64(data.count), url: url)
+    }
+
+    /// 粘贴 / 剪贴板 / 文件三条通道共用同一套解析逻辑
+    func apply(text: String, fileName: String, fileSize: Int64? = nil, url: URL? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorMessage = "内容是空的，请先复制账单文字。"
+            return
+        }
+
+        resetColumnMapping()
+
+        guard let table = BillTextParser.parse(trimmed), !table.rows.isEmpty else {
+            errorMessage = diagnostics(for: trimmed, reason: "没找到任何带日期和金额的数据行")
+            return
+        }
+
+        var header = table.header
+        var rows = table.rows
+        var summary = table.summary
+
+        // 先按表格列做映射；认不出「日期/金额」时退回逐行自由文本解析
+        autoDetectColumns(columns: header, firstRow: rows.first ?? [])
+        if dateColumnIndex == nil || amountColumnIndex == nil || categoryColumnIndex == nil {
+            if let freeform = BillTextParser.parseFreeform(BillTextParser.normalize(trimmed).components(separatedBy: "\n")),
+               !freeform.rows.isEmpty {
+                header = freeform.header
+                rows = freeform.rows
+                summary = freeform.summary
                 resetColumnMapping()
-
-                // Try security-scoped access first (for sandboxed apps)
-                var accessedSecurityScope = false
-                if url.startAccessingSecurityScopedResource() {
-                    accessedSecurityScope = true
-                }
-
-                defer {
-                    if accessedSecurityScope {
-                        url.stopAccessingSecurityScopedResource()
-                    }
-                }
-
-                // Copy to temp file to ensure we can read it.
-                // 若源文件本身就在临时目录（粘贴导入写入的临时文件），直接使用，避免同路径复制失败。
-                let tempDir = FileManager.default.temporaryDirectory
-                let tempFileName = url.lastPathComponent
-                let tempUrl = tempDir.appendingPathComponent(tempFileName)
-
-                let workingUrl: URL
-                if url.standardizedFileURL.path == tempUrl.standardizedFileURL.path {
-                    workingUrl = url
-                } else {
-                    try? FileManager.default.removeItem(at: tempUrl)
-                    let copied = (try? FileManager.default.copyItem(at: url, to: tempUrl)) != nil
-                    workingUrl = copied ? tempUrl : url
-                }
-
-                let fileModel = try await importService.parseFile(at: workingUrl)
-
-                // Load file content
-                let (rawColumns, rawRows) = try await CsvParser().parse(url: workingUrl)
-                guard !rawRows.isEmpty || rawColumns.contains(where: { !$0.isEmpty }) else {
-                    errorMessage = "文件里没有可读取的数据行。请确认导出的是 CSV 账单文件（Excel 需先另存为 CSV）。"
-                    return
-                }
-
-                // 微信/支付宝导出的 CSV 前面会有标题、账号、导出时间、分隔线等说明行，
-                // 真正的表头在中间，必须先定位到表头行，否则列映射全部错位。
-                let located = Self.locateHeader(columns: rawColumns, rows: rawRows)
-                let header = located.header
-                let dataRows = located.rows
-
-                self.fileModel = ImportFileModel(
-                    url: fileModel.url,
-                    fileName: fileModel.fileName,
-                    fileSize: fileModel.fileSize,
-                    rowCount: dataRows.count,
-                    columns: header,
-                    detectedFormat: .csv
-                )
-                guard !dataRows.isEmpty else {
-                    errorMessage = "文件里只有表头，没有可导入的数据行。"
-                    return
-                }
-                self.tableHeader = header
-                self.allRows = dataRows
-                self.firstRow = dataRows.first ?? header
-                self.previewRows = Array(dataRows.prefix(5))
-
-                // Auto-detect columns
-                autoDetectColumns(columns: header, firstRow: dataRows.first ?? [])
-
-                step = .preview
-            } catch {
-                errorMessage = "读取失败：\(error.localizedDescription)"
+                autoDetectColumns(columns: header, firstRow: rows.first ?? [])
             }
         }
+
+        guard dateColumnIndex != nil, amountColumnIndex != nil, categoryColumnIndex != nil else {
+            errorMessage = diagnostics(for: trimmed, reason: "认不出「日期」「金额」分别在哪一列")
+            return
+        }
+
+        parseSummary = summary
+        tableHeader = header
+        allRows = rows
+        firstRow = rows.first ?? header
+        previewRows = Array(rows.prefix(5))
+        fileModel = ImportFileModel(
+            url: url ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(fileName),
+            fileName: fileName,
+            fileSize: fileSize ?? Int64(trimmed.utf8.count),
+            rowCount: rows.count,
+            columns: header,
+            detectedFormat: .csv
+        )
+        step = .preview
+    }
+
+    private func diagnostics(for text: String, reason: String) -> String {
+        let lines = text
+            .components(separatedBy: .newlines)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let head = lines.prefix(2).map { String($0.prefix(40)) }.joined(separator: "\n")
+        return """
+        读到 \(text.count) 个字符、\(lines.count) 行，但\(reason)。
+
+        开头是这样：
+        \(head.isEmpty ? "（空）" : head)
+
+        如果这不是账单内容，请回到微信/支付宝的账单页，全选复制后再试。
+        """
+    }
+
+    func importText(_ text: String) {
+        let title = pasteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        apply(text: text, fileName: title.isEmpty ? "粘贴导入" : title)
+    }
+
+    /// 从系统剪贴板读取文本并解析。
+    func importFromClipboard() {
+        guard let text = UIPasteboard.general.string,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorMessage = "剪贴板里没有文字。请先在账单页面全选复制；如果系统弹窗问「是否允许粘贴」，请选「允许粘贴」。"
+            return
+        }
+        apply(text: text, fileName: "剪贴板导入")
     }
 
     /// 在前若干行里找出最像表头的一行。
@@ -855,41 +913,6 @@ final class ImportViewModel: ObservableObject {
         let header = all[bestIndex]
         let dataRows = bestIndex + 1 < all.count ? Array(all[(bestIndex + 1)...]) : []
         return (header, dataRows)
-    }
-
-    /// 把纯文本写成临时 CSV 文件，复用统一的解析流程（文件选择与粘贴导入共用一套逻辑）。
-    func importText(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            errorMessage = "内容为空，请先粘贴账单文本。"
-            return
-        }
-
-        let title = pasteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseName = title.isEmpty ? "粘贴导入" : title
-        let safeName = baseName.replacingOccurrences(of: "/", with: "-")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PasteImport", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("\(safeName)-\(Int(Date().timeIntervalSince1970)).csv")
-
-        do {
-            try trimmed.write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            errorMessage = "无法写入临时文件：\(error.localizedDescription)"
-            return
-        }
-
-        handleFileSelected(url)
-    }
-
-    /// 从系统剪贴板读取文本并解析。
-    func importFromClipboard() {
-        guard let text = UIPasteboard.general.string,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorMessage = "剪贴板里没有文字。请先在账单页面全选复制，回来再点一次；如果系统询问是否允许粘贴，请选择「允许粘贴」。"
-            return
-        }
-        importText(text)
     }
 
     func nextStep() {
