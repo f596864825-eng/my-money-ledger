@@ -1,0 +1,131 @@
+import Foundation
+
+/// 资金账户类型。资产类账户为正余额（你有多少钱），
+/// 负债类账户（信用卡/花呗）为正欠款（你欠多少钱）。
+enum MoneyAccountKind: String, Codable, CaseIterable {
+    case cash
+    case wechat
+    case alipay
+    case debit
+    case creditCard
+    case huabei
+
+    var displayName: String {
+        switch self {
+        case .cash: return "现金"
+        case .wechat: return "微信"
+        case .alipay: return "支付宝"
+        case .debit: return "储蓄卡"
+        case .creditCard: return "信用卡"
+        case .huabei: return "花呗"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .cash: return "banknote"
+        case .wechat: return "message.circle.fill"
+        case .alipay: return "a.circle.fill"
+        case .debit: return "building.columns"
+        case .creditCard: return "creditcard"
+        case .huabei: return "flower.circle.fill"
+        }
+    }
+
+    /// 是否为负债类账户（欠款）
+    var isLiability: Bool {
+        switch self {
+        case .creditCard, .huabei: return true
+        default: return false
+        }
+    }
+
+    /// 是否计入"手头可用现金"
+    var isSpendableCash: Bool {
+        switch self {
+        case .cash, .wechat, .alipay, .debit: return true
+        default: return false
+        }
+    }
+}
+
+/// 一张信用卡 / 花呗的记录
+struct CreditCard: Codable, Identifiable, Hashable {
+    var id: UUID
+    var name: String
+    var limit: Double          // 额度
+    var owed: Double           // 当前欠款
+    var repaymentDay: Int      // 每月还款日 1-31
+    var note: String?
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        limit: Double = 0,
+        owed: Double = 0,
+        repaymentDay: Int = 1,
+        note: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.limit = limit
+        self.owed = owed
+        self.repaymentDay = min(max(repaymentDay, 1), 31)
+        self.note = note
+    }
+
+    var availableLimit: Double {
+        max(limit - owed, 0)
+    }
+
+    var usagePercent: Double {
+        guard limit > 0 else { return 0 }
+        return min(max(owed / limit, 0), 1)
+    }
+}
+
+/// 资产类账户的余额
+struct AssetBalance: Codable, Hashable {
+    var kind: MoneyAccountKind
+    var balance: Double
+}
+
+/// 全部账户数据的快照，持久化到 UserDefaults
+struct MoneyAccounts: Codable {
+    var assetBalances: [MoneyAccountKind: Double] = [:]
+    var creditCards: [CreditCard] = []
+
+    // MARK: - 默认数据
+    static var `default`: MoneyAccounts {
+        var m = MoneyAccounts()
+        for kind in MoneyAccountKind.allCases where !kind.isLiability {
+            m.assetBalances[kind] = 0
+        }
+        m.creditCards = []
+        return m
+    }
+
+    // MARK: - 计算属性
+
+    /// 手头可用现金 = 现金 + 微信 + 支付宝 + 储蓄卡
+    var spendableCash: Double {
+        MoneyAccountKind.allCases
+            .filter { $0.isSpendableCash }
+            .reduce(0) { $0 + (assetBalances[$1] ?? 0) }
+    }
+
+    /// 信用卡 + 花呗总欠款
+    var totalDebt: Double {
+        creditCards.reduce(0) { $0 + $1.owed }
+    }
+
+    /// 资产账户合计（不含负债）
+    var totalAssets: Double {
+        assetBalances.values.reduce(0, +)
+    }
+
+    /// 净资产 = 资产 - 负债
+    var netWorth: Double {
+        totalAssets - totalDebt
+    }
+}

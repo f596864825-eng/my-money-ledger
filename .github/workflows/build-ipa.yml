@@ -1,0 +1,60 @@
+name: Build Unsigned IPA
+
+# 编译出一个未签名的 IPA，供 Sideloadly / AltStore 用免费 Apple ID 签名安装。
+# 触发方式：在 GitHub 仓库页面 Actions 标签手动点击 Run workflow。
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Select latest Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.2.app || sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | head -1)"
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project AssetLife.xcodeproj \
+            -scheme AssetLife \
+            -configuration Release \
+            -archivePath "$PWD/build/AssetLife.xcarchive" \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            SKIP_INSTALL=NO
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          mkdir -p build/ipa/Payload
+          cp -R "$PWD/build/AssetLife.xcarchive/Products/Applications/AssetLife.app" build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../AssetLife-unsigned.ipa Payload
+          cd ../..
+          ls -lh build/AssetLife-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AssetLife-unsigned-IPA
+          path: build/AssetLife-unsigned.ipa
+          retention-days: 30
