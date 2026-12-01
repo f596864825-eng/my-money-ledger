@@ -14,6 +14,7 @@ struct FinanceOverviewView: View {
     @State private var showCardEditor = false
     @State private var editingCard: CreditCard?
     @State private var showBackup = false
+    @State private var showAppearance = false
 
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
@@ -55,6 +56,9 @@ struct FinanceOverviewView: View {
                 MoneyBackupView()
             }
         }
+        .sheet(isPresented: $showAppearance) {
+            AppearanceSettingsView()
+        }
     }
 
     // MARK: - Header
@@ -80,10 +84,13 @@ struct FinanceOverviewView: View {
 
             Spacer()
 
-            headerIconButton("externaldrive") { showBackup = true }
-            headerIconButton("gearshape") {
-                editingKind = .cash
-                showAccountEditor = true
+            HStack(spacing: 6) {
+                headerIconButton("externaldrive") { showBackup = true }
+                headerIconButton("circle.lefthalf.filled") { showAppearance = true }
+                headerIconButton("gearshape") {
+                    editingKind = .cash
+                    showAccountEditor = true
+                }
             }
         }
         .padding(.top, 6)

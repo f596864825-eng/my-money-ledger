@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct ImportView: View {
@@ -52,6 +53,9 @@ struct ImportView: View {
                 )
                 .ignoresSafeArea()
             }
+            .sheet(isPresented: $viewModel.showPasteSheet) {
+                pasteSheet
+            }
             .alert("错误", isPresented: .init(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } }
@@ -66,40 +70,161 @@ struct ImportView: View {
     // MARK: - File Select
 
     private var fileSelectSection: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Color.brandPrimary500)
+                    .padding(.top, 24)
 
-            Image(systemName: "doc.badge.plus")
-                .font(.system(size: 64))
-                .foregroundStyle(Color.warmTeal)
-
-            VStack(spacing: 8) {
-                Text("导入账单")
-                    .font(.title2.bold())
-
-                Text("支持 CSV 格式，Excel 文件请先另存为 CSV")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            VStack(spacing: 12) {
-                Button(action: { viewModel.showFilePicker = true }) {
-                    Label("选择文件", systemImage: "folder")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color.warmTeal)
-                        .foregroundStyle(.white)
-                        .cornerRadius(12)
+                VStack(spacing: 6) {
+                    Text("导入账单")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.textPrimary)
+                    Text("支持 CSV / 文本；Excel 请先另存为 CSV")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.textSecondary)
                 }
-                .padding(.horizontal, 32)
 
-                Text("支持微信、支付宝、银行等账单导出格式")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(spacing: 10) {
+                    importActionButton(title: "从文件选择", icon: "folder.fill", isPrimary: true) {
+                        viewModel.showFilePicker = true
+                    }
+                    importActionButton(title: "粘贴文本导入", icon: "doc.on.clipboard", isPrimary: false) {
+                        viewModel.pasteText = ""
+                        viewModel.showPasteSheet = true
+                    }
+                    importActionButton(title: "从剪贴板导入", icon: "rectangle.and.paperclip", isPrimary: false) {
+                        viewModel.importFromClipboard()
+                    }
+                }
+                .padding(.horizontal, 22)
+
+                fileLocationHelp
             }
+            .padding(.bottom, 28)
+        }
+    }
 
-            Spacer()
+    private func importActionButton(
+        title: String,
+        icon: String,
+        isPrimary: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+            }
+            .foregroundStyle(isPrimary ? Color.white : Color.textPrimary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(isPrimary ? Color.brandPrimary500 : Color.appCardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(isPrimary ? Color.clear : Color.borderSoft, lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
+    }
+
+    private var fileLocationHelp: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("打开后显示「我的文件为空」？")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(Color.brandPrimary600)
+
+            Text("说明账单文件还没存进系统「文件」App。可以：① 在导出页面选「存到文件」，再回来选；② 或直接复制账单内容，用上面的「粘贴文本导入」。")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.textSecondary)
+                .lineSpacing(3)
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.appCardBackground)
+        )
+        .padding(.horizontal, 22)
+    }
+
+    // MARK: - 粘贴文本
+
+    private var pasteSheet: some View {
+        NavigationView {
+            VStack(spacing: 10) {
+                TextField("给这笔记账起个名字（可留空）", text: $viewModel.pasteTitle)
+                    .font(.system(size: 14))
+                    .padding(.horizontal, 12)
+                    .frame(height: 42)
+                    .background(Color.appCardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                ZStack(alignment: .topLeading) {
+                    if viewModel.pasteText.isEmpty {
+                        Text("把账单内容粘贴到这里…\n\n支持 CSV（逗号/制表符分隔），第一行可以是表头。")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.textTertiary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 14)
+                    }
+                    TextEditor(text: $viewModel.pasteText)
+                        .font(.system(size: 13))
+                        .padding(8)
+                        .opacity(viewModel.pasteText.isEmpty ? 0.001 : 1)
+                }
+                .background(Color.appCardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(maxHeight: .infinity)
+
+                Button {
+                    viewModel.showPasteSheet = false
+                    viewModel.importText(viewModel.pasteText)
+                } label: {
+                    Text("解析并预览")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .fill(Color.brandPrimary500)
+                        )
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.97))
+                .disabled(viewModel.pasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(viewModel.pasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+            }
+            .padding(14)
+            .background(Color.appPageBackground.ignoresSafeArea())
+            .navigationTitle("粘贴文本导入")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("取消") { viewModel.showPasteSheet = false }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("粘贴") {
+                        if let s = UIPasteboard.general.string, !s.isEmpty {
+                            viewModel.pasteText = s
+                        }
+                    }
+                    .foregroundStyle(Color.brandPrimary600)
+                }
+            }
         }
     }
 
@@ -489,6 +614,9 @@ final class ImportViewModel: ObservableObject {
 
     @Published var step: Step = .selectFile
     @Published var showFilePicker = false
+    @Published var showPasteSheet = false
+    @Published var pasteText = ""
+    @Published var pasteTitle = ""
     @Published var errorMessage: String?
 
     @Published var fileModel: ImportFileModel?
@@ -572,20 +700,30 @@ final class ImportViewModel: ObservableObject {
                     }
                 }
 
-                // Copy to temp file to ensure we can read it
+                // Copy to temp file to ensure we can read it.
+                // 若源文件本身就在临时目录（粘贴导入写入的临时文件），直接使用，避免同路径复制失败。
                 let tempDir = FileManager.default.temporaryDirectory
                 let tempFileName = url.lastPathComponent
                 let tempUrl = tempDir.appendingPathComponent(tempFileName)
 
-                // Remove existing temp file if present
-                try? FileManager.default.removeItem(at: tempUrl)
-                try FileManager.default.copyItem(at: url, to: tempUrl)
+                let workingUrl: URL
+                if url.standardizedFileURL.path == tempUrl.standardizedFileURL.path {
+                    workingUrl = url
+                } else {
+                    try? FileManager.default.removeItem(at: tempUrl)
+                    let copied = (try? FileManager.default.copyItem(at: url, to: tempUrl)) != nil
+                    workingUrl = copied ? tempUrl : url
+                }
 
-                let fileModel = try await importService.parseFile(at: tempUrl)
+                let fileModel = try await importService.parseFile(at: workingUrl)
                 self.fileModel = fileModel
 
                 // Load file content
-                let (columns, rows) = try await CsvParser().parse(url: tempUrl)
+                let (columns, rows) = try await CsvParser().parse(url: workingUrl)
+                guard !rows.isEmpty else {
+                    errorMessage = "文件里没有可读取的数据行。请确认导出的是 CSV 账单文件（Excel 需先另存为 CSV）。"
+                    return
+                }
                 self.allRows = rows
                 self.firstRow = columns
                 self.previewRows = Array(rows.prefix(5))
@@ -595,9 +733,44 @@ final class ImportViewModel: ObservableObject {
 
                 step = .preview
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = "读取失败：\(error.localizedDescription)"
             }
         }
+    }
+
+    /// 把纯文本写成临时 CSV 文件，复用统一的解析流程（文件选择与粘贴导入共用一套逻辑）。
+    func importText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorMessage = "内容为空，请先粘贴账单文本。"
+            return
+        }
+
+        let title = pasteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseName = title.isEmpty ? "粘贴导入" : title
+        let safeName = baseName.replacingOccurrences(of: "/", with: "-")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PasteImport", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("\(safeName)-\(Int(Date().timeIntervalSince1970)).csv")
+
+        do {
+            try trimmed.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            errorMessage = "无法写入临时文件：\(error.localizedDescription)"
+            return
+        }
+
+        handleFileSelected(url)
+    }
+
+    /// 从系统剪贴板读取文本并解析。
+    func importFromClipboard() {
+        guard let text = UIPasteboard.general.string,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorMessage = "剪贴板里没有文本内容。请先复制账单内容，或改用「粘贴文本导入」。"
+            return
+        }
+        importText(text)
     }
 
     func nextStep() {

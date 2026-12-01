@@ -414,6 +414,7 @@ struct AssetLifeApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var router = AppRouter()
     @StateObject private var persistenceController = PersistenceController.shared
+    @StateObject private var theme = ThemeManager.shared
 
     @State private var screenshotBanner: ScreenshotBannerData?
     @State private var hasScheduledConsumption = false
@@ -531,6 +532,8 @@ struct AssetLifeApp: App {
                 _ = ShortcutUserActivityBridge.handle(activity, source: "onContinue(recordFromScreenshot)")
             }
             .environment(\.managedObjectContext, persistenceController.container.viewContext)
+            .preferredColorScheme(theme.current.isDark ? .dark : .light)
+            .id(theme.current.rawValue)
             } else {
                 PersistenceRecoveryView(controller: persistenceController)
             }
