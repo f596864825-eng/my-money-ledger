@@ -533,7 +533,6 @@ struct AssetLifeApp: App {
             }
             .environment(\.managedObjectContext, persistenceController.container.viewContext)
             .preferredColorScheme(theme.current.isDark ? .dark : .light)
-            .id(theme.current.rawValue)
             } else {
                 PersistenceRecoveryView(controller: persistenceController)
             }

@@ -2,12 +2,12 @@ import SwiftUI
 
 extension Color {
     // MARK: - Adaptive Color Helper
-    /// 按当前皮肤（白天 / 夜晚）返回颜色。
-    /// 用 dynamic provider 实现，读取时实时取 ThemeManager 的当前皮肤，
-    /// 因此已有所有 `Color.xxx` 调用点无需改动即可跟随换肤。
+    /// 根据当前界面深浅色返回颜色。
+    /// 皮肤（白天/夜晚）由 ThemeManager 通过系统 colorScheme 驱动，
+    /// 因此这里跟随 traits 解析，换肤时会自动重绘且不打断当前页面。
     static func adaptive(light: String, dark: String) -> Color {
-        Color(UIColor { _ in
-            ThemeManager.shared.isNight
+        Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark
                 ? UIColor(Color(hex: dark))
                 : UIColor(Color(hex: light))
         })
