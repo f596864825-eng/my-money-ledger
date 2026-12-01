@@ -894,8 +894,9 @@ final class ImportViewModel: ObservableObject {
     func nextStep() {
         switch step {
         case .preview:
-            prepareMatching()
-            step = .matching
+            if prepareMatching() {
+                step = .matching
+            }
         case .matching:
             step = .confirm
         default:
@@ -905,6 +906,14 @@ final class ImportViewModel: ObservableObject {
 
     func executeImport() async {
         guard !isExecutingImport else { return }
+        // 防御：列映射缺失时不要强制解包崩溃
+        guard let dateIdx = dateColumnIndex,
+              let amountIdx = amountColumnIndex,
+              let categoryIdx = categoryColumnIndex else {
+            errorMessage = "请先选择日期、金额、类别这三列。"
+            step = .preview
+            return
+        }
         isExecutingImport = true
         defer { isExecutingImport = false }
         step = .importing
@@ -913,10 +922,10 @@ final class ImportViewModel: ObservableObject {
 
         do {
             let mapping = ColumnMapping(
-                dateColumn: dateColumnIndex!,
-                amountColumn: amountColumnIndex!,
+                dateColumn: dateIdx,
+                amountColumn: amountIdx,
                 typeColumn: typeColumnIndex,
-                categoryColumn: categoryColumnIndex!,
+                categoryColumn: categoryIdx,
                 subcategoryColumn: subcategoryColumnIndex,
                 noteColumn: noteColumnIndex,
                 fundAccountColumn: fundAccountColumnIndex,
@@ -1097,12 +1106,19 @@ final class ImportViewModel: ObservableObject {
             .lowercased()
     }
 
-    private func prepareMatching() {
+    @discardableResult
+    private func prepareMatching() -> Bool {
+        guard let dateIdx = dateColumnIndex,
+              let amountIdx = amountColumnIndex,
+              let categoryIdx = categoryColumnIndex else {
+            errorMessage = "请先选择日期、金额、类别这三列。"
+            return false
+        }
         let mapping = ColumnMapping(
-            dateColumn: dateColumnIndex!,
-            amountColumn: amountColumnIndex!,
+            dateColumn: dateIdx,
+            amountColumn: amountIdx,
             typeColumn: typeColumnIndex,
-            categoryColumn: categoryColumnIndex!,
+            categoryColumn: categoryIdx,
             subcategoryColumn: subcategoryColumnIndex,
             noteColumn: noteColumnIndex,
             fundAccountColumn: fundAccountColumnIndex,
@@ -1131,6 +1147,7 @@ final class ImportViewModel: ObservableObject {
             )
         }
         refreshDuplicatePreview()
+        return true
     }
 
     func setMapping(for originalName: String, categoryKey: String) {

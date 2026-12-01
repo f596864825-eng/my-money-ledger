@@ -81,6 +81,7 @@ struct CreditCardEditorView: View {
     @State private var owedText: String = ""
     @State private var repaymentDay: Int = 1
     @State private var repayText: String = ""
+    @State private var chargeText: String = ""
     @State private var showDeleteConfirm = false
 
     private var isEditing: Bool { card != nil }
@@ -141,6 +142,24 @@ struct CreditCardEditorView: View {
                         .disabled((AccountBalanceEditorView.parseMoney(repayText) ?? 0) <= 0)
                     }
 
+                    Section(header: Text("记一笔消费"), footer: Text("刷卡后在这里加上金额，欠款会立即增加。")) {
+                        HStack {
+                            Text("消费金额")
+                            Spacer()
+                            TextField("0.00", text: $chargeText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 120)
+                        }
+                        Button {
+                            performCharge()
+                        } label: {
+                            Text("确认增加欠款")
+                                .foregroundStyle(Color.expenseRed)
+                        }
+                        .disabled((AccountBalanceEditorView.parseMoney(chargeText) ?? 0) <= 0)
+                    }
+
                     Section {
                         Button(role: .destructive) {
                             showDeleteConfirm = true
@@ -189,6 +208,16 @@ struct CreditCardEditorView: View {
             owedText = live.owed == 0 ? "" : String(format: "%.2f", live.owed)
         }
         repayText = ""
+        Haptics.success()
+    }
+
+    private func performCharge() {
+        guard let card, let amount = AccountBalanceEditorView.parseMoney(chargeText), amount > 0 else { return }
+        store.charge(cardID: card.id, amount: amount)
+        if let live = liveCard {
+            owedText = live.owed == 0 ? "" : String(format: "%.2f", live.owed)
+        }
+        chargeText = ""
         Haptics.success()
     }
 
