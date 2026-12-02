@@ -596,7 +596,8 @@ struct FinanceOverviewView: View {
 
     /// 首页最近记账：右滑到底直接删除，保留 5 秒撤销。
     private func delete(_ item: RecentTransactionItem) {
-        guard let transaction = (try? viewContext.existingObject(with: item.objectID)) as? BookkeepingTransaction else {
+        guard let transaction = (try? viewContext.existingObject(with: item.objectID)) as? BookkeepingTransaction,
+              !transaction.isDeleted else {
             saveErrorMessage = "这条记录已经不在了，刷新后再试。"
             return
         }
@@ -609,15 +610,14 @@ struct FinanceOverviewView: View {
     }
 
     private func undoDelete(_ bill: DeletedBill) {
-        bill.snapshot.restore(in: viewContext)
-        if PersistenceSaveCoordinator.save(viewContext) != nil {
+        guard deletedBill?.id == bill.id else { return }
+        deletedBill = nil
+
+        if !BillDeleter.restore(bill.snapshot, in: viewContext) {
             saveErrorMessage = "撤销失败，请重新记一笔。"
             return
         }
         Haptics.success()
-        withAnimation(.easeInOut(duration: 0.18)) {
-            deletedBill = nil
-        }
     }
 
     private func sectionHeader(title: String, systemImage: String, action: (() -> Void)? = nil) -> some View {

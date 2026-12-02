@@ -59,22 +59,6 @@ struct QuickRecordView: View {
         var id: String { rawValue }
     }
 
-    // 老代码里到处直接给这几个布尔量赋值，这里保留同名读写接口，内部走统一路由。
-    private var showDetails: Bool {
-        get { activeSheet == .details }
-        set { setSheet(.details, active: newValue) }
-    }
-
-    private var showAddCategory: Bool {
-        get { activeSheet == .addCategory }
-        set { setSheet(.addCategory, active: newValue) }
-    }
-
-    private var showCandidateSheet: Bool {
-        get { activeSheet == .candidates }
-        set { setSheet(.candidates, active: newValue) }
-    }
-
     private func setSheet(_ sheet: QuickRecordSheet, active: Bool) {
         if active {
             activeSheet = sheet
@@ -387,7 +371,7 @@ struct QuickRecordView: View {
     private var addCategoryButton: some View {
         Button(action: {
             isNoteFocused = false
-            showAddCategory = true
+            setSheet(.addCategory, active: true)
         }) {
             VStack(spacing: 5) {
                 Image(systemName: "plus")
@@ -498,7 +482,7 @@ struct QuickRecordView: View {
                 if let cat = selectedCategory, let catObj = BookkeepingCategory.find(key: cat) {
                     quickActionChip(icon: nil, title: catObj.localizedName) {
                         isNoteFocused = false
-                        showDetails = true
+                        setSheet(.details, active: true)
                     }
                 }
                 // Budget toggle
@@ -940,7 +924,7 @@ struct QuickRecordView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("关闭") { showCandidateSheet = false }
+                    Button("关闭") { setSheet(.candidates, active: false) }
                 }
             }
         }
@@ -1146,9 +1130,9 @@ struct QuickRecordView: View {
         updateWidgetData()
 
         hapticFeedback()
-        showDetails = false
-        showAddCategory = false
-        showCandidateSheet = false
+        setSheet(.details, active: false)
+        setSheet(.addCategory, active: false)
+        setSheet(.candidates, active: false)
         if let eventID = importedShortcutEventID {
             ShortcutStorage.markRecordEventConsumed(
                 eventID,
@@ -1164,7 +1148,7 @@ struct QuickRecordView: View {
     private func fillCurrentFromSelectedCandidate() {
         guard let candidate = selectedCandidates().first ?? parsedCandidates.first else { return }
         applyCandidatePayload(candidate, overwriteExisting: true, fallbackText: candidate.note)
-        showCandidateSheet = false
+        setSheet(.candidates, active: false)
     }
 
     private func batchImportSelectedCandidates() {
@@ -1242,9 +1226,9 @@ struct QuickRecordView: View {
 
         updateWidgetData()
         hapticFeedback()
-        showCandidateSheet = false
-        showDetails = false
-        showAddCategory = false
+        setSheet(.candidates, active: false)
+        setSheet(.details, active: false)
+        setSheet(.addCategory, active: false)
         if let eventID = importedShortcutEventID {
             ShortcutStorage.markRecordEventConsumed(
                 eventID,
@@ -1276,7 +1260,7 @@ struct QuickRecordView: View {
             applyCandidatePayload(first, overwriteExisting: overwriteExisting, fallbackText: fallbackText)
         }
 
-        showCandidateSheet = payloads.count > 1
+        setSheet(.candidates, active: payloads.count > 1)
     }
 
     private func applyCandidatePayload(
@@ -1330,7 +1314,7 @@ struct QuickRecordView: View {
         autoDetectedMerchantName = nil
         parsedCandidates = []
         selectedCandidateIDs = []
-        showCandidateSheet = false
+        setSheet(.candidates, active: false)
     }
 
     private func saveDefaults(category: String) {
@@ -1410,7 +1394,7 @@ struct QuickRecordView: View {
                 if let first = candidates.first {
                     applyCandidatePayload(first, overwriteExisting: true, fallbackText: params.note)
                 }
-                showCandidateSheet = candidates.count > 1
+                setSheet(.candidates, active: candidates.count > 1)
 
                 let imagePath = params.imagePath ?? ShortcutStorage.pendingRecordImagePath
                 if let imagePath, !imagePath.isEmpty {
@@ -1477,7 +1461,7 @@ struct QuickRecordView: View {
                 if let first = candidates.first {
                     applyCandidatePayload(first, overwriteExisting: true, fallbackText: storageParams.note)
                 }
-                showCandidateSheet = candidates.count > 1
+                setSheet(.candidates, active: candidates.count > 1)
                 didLoad = true
                 loadedCandidates = true
             }

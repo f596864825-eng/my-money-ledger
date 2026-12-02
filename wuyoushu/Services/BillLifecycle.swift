@@ -46,7 +46,7 @@ struct BillSnapshot {
 }
 
 /// 列表里直接删除一条账单：读快照 → 删除 → 落盘。
-/// 返回快照表示成功（可用于撤销），返回 nil 表示失败（错误已回滚）。
+/// 返回快照表示成功（可用于撤销），返回 nil 表示失败（已回滚）。
 enum BillDeleter {
     static func delete(
         _ transaction: BookkeepingTransaction,
@@ -54,9 +54,24 @@ enum BillDeleter {
     ) -> BillSnapshot? {
         let snapshot = BillSnapshot(transaction)
         context.delete(transaction)
-        if PersistenceSaveCoordinator.save(context) != nil {
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
             return nil
         }
         return snapshot
+    }
+
+    /// 撤销删除：按快照重新建一条。返回是否成功。
+    static func restore(_ snapshot: BillSnapshot, in context: NSManagedObjectContext) -> Bool {
+        snapshot.restore(in: context)
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            return false
+        }
+        return true
     }
 }

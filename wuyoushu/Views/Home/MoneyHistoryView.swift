@@ -133,7 +133,7 @@ struct MoneyHistoryView: View {
                             dayCard(group)
                         }
 
-                        Text("往月的记录都会保留在这里，可以一直往前翻。")
+                        Text("左滑删除 · 右滑编辑；往月的记录可以一直往前翻。")
                             .font(.system(size: 11))
                             .foregroundStyle(Color.textTertiary)
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -440,6 +440,7 @@ struct MoneyHistoryView: View {
 
     /// 列表里直接删除（右滑到底或点删除按钮），删完给 5 秒撤销机会。
     private func delete(_ transaction: BookkeepingTransaction) {
+        guard !transaction.isDeleted else { return }
         let titleText = title(for: transaction)
         guard let snapshot = BillDeleter.delete(transaction, in: viewContext) else {
             saveErrorMessage = "删除失败，请重试。"
@@ -450,15 +451,14 @@ struct MoneyHistoryView: View {
     }
 
     private func undoDelete(_ bill: DeletedBill) {
-        bill.snapshot.restore(in: viewContext)
-        if PersistenceSaveCoordinator.save(viewContext) != nil {
+        guard deletedBill?.id == bill.id else { return }
+        deletedBill = nil
+
+        if !BillDeleter.restore(bill.snapshot, in: viewContext) {
             saveErrorMessage = "撤销失败，请重新记一笔。"
             return
         }
         Haptics.success()
-        withAnimation(.easeInOut(duration: 0.18)) {
-            deletedBill = nil
-        }
     }
 
     private func shiftMonth(_ delta: Int) {
