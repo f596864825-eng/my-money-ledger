@@ -186,6 +186,7 @@ struct BillDetailView: View {
     private var detailList: some View {
         VStack(spacing: 0) {
             categoryPickerRow
+            merchantRow
             editNoteRow
             editDateRow
             fundAccountPickerRow
@@ -221,6 +222,15 @@ struct BillDetailView: View {
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
             Divider().padding(.leading, 56)
+        }
+    }
+
+    /// 导入进来的记录常常只有商户名、没有备注，单独显示出来，避免用户以为名字丢了
+    @ViewBuilder
+    private var merchantRow: some View {
+        if let merchant = transaction?.merchantName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !merchant.isEmpty {
+            detailRow(systemName: "storefront", color: .warmTeal, label: "商户", value: merchant)
         }
     }
 

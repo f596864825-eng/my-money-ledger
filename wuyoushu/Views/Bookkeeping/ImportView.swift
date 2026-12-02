@@ -369,12 +369,18 @@ struct ImportView: View {
         }
     }
 
-    /// 只挑出已映射的三列做预览，避免一行塞十几列看不清
+    /// 只挑出已映射的列做预览，避免一行塞十几列看不清
     private func previewLine(for row: [String]) -> String {
         var parts: [String] = []
         if let i = viewModel.dateColumnIndex, i < row.count { parts.append(row[i]) }
         if let i = viewModel.amountColumnIndex, i < row.count { parts.append(row[i]) }
         if let i = viewModel.categoryColumnIndex, i < row.count { parts.append(row[i]) }
+        if let i = viewModel.merchantColumnIndex, i < row.count, !row[i].isEmpty {
+            parts.append(row[i])
+        }
+        if let i = viewModel.fundAccountColumnIndex, i < row.count, !row[i].isEmpty {
+            parts.append(row[i])
+        }
         if parts.isEmpty { return row.joined(separator: " · ") }
         return parts.joined(separator: " · ")
     }

@@ -193,91 +193,136 @@ enum BillTextParser {
 
     // MARK: - 自由文本模式
 
+    /// 自由文本（截图 OCR / 复制的账单列表）统一的列结构。
+    /// 「商户」「账户」必须保留：少了这两列，导入后只剩一个分类，商户名和付款方式都会丢。
+    static let freeformHeader = ["日期", "收支", "金额", "分类", "商户", "账户"]
+
     static func parseFreeform(_ lines: [String]) -> BillTable? {
         var rows: [[String]] = []
         var pendingTitle = ""
         var pendingDate: String?
         var pendingAmount: Double?
         var pendingIncome: Bool?
+        var pendingAccount: String?
+        /// 微信账单列表里「今天 / 昨天」是分组标题，不是每一笔都写日期
+        var contextDate: String?
         var pendingAge = 0
+        /// 整张截图里出现过的付款方式
+        var seenAccounts = Set<String>()
 
         func clearPending() {
             pendingDate = nil
             pendingAmount = nil
             pendingIncome = nil
+            pendingAccount = nil
             pendingTitle = ""
             pendingAge = 0
         }
 
-        for line in lines {
+        func appendRow(line: String, dateText: String, amount: Double, income: Bool, merchant: String, account: String) {
+            let name = merchant.isEmpty ? pendingTitle : merchant
+            let category = Self.guessCategory(merchant: name, fallbackText: line)
+            let accountName = account.isEmpty ? (pendingAccount ?? "") : account
+            rows.append([
+                dateText,
+                income ? "收入" : "支出",
+                String(format: "%.2f", amount),
+                category,
+                name,
+                accountName
+            ])
+        }
+
+        for rawLine in lines {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
+            if Self.isNoiseLine(line) { continue }
             if line.contains("不计收支") || line.contains("中性交易") { continue }
             if line.contains("交易时间") && line.contains("金额") { continue }
             if line.contains("起始时间") || line.contains("导出时间") || line.contains("账单明细") { continue }
 
-            let date = extractDate(line)
+            // 分组标题（今天 / 昨天 / 前天）：给后面不带日期的记录兜底
+            if let groupDate = Self.groupHeaderDate(line) {
+                contextDate = groupDate
+                continue
+            }
+
+            let accountInLine = Self.detectFundAccountName(in: line)
+            if !accountInLine.isEmpty { seenAccounts.insert(accountInLine) }
+
+            let date = Self.extractDate(line)
             var rest = line
             if let date {
-                rest = replaceRange(date.range, in: line, with: " ")
-                if let time = firstMatch("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?", in: rest) {
-                    rest = replaceRange(time.range, in: rest, with: " ")
-                }
+                rest = Self.replaceRange(date.range, in: line, with: " ")
             }
-            let amount = extractAmount(rest)
+            if let time = Self.firstMatch("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?", in: rest) {
+                rest = Self.replaceRange(time.range, in: rest, with: " ")
+            }
 
-            // 1. 有日期
+            let amount = Self.extractAmount(rest)
+            let merchantInLine = Self.merchantName(from: rest, removing: amount?.range)
+
+            // 1. 这一行有日期
             if let date {
                 if let amount, amount.value > 0 {
-                    rows.append([
-                        date.text,
-                        detectIncome(line: line, amount: amount.value, signed: amount.signed) ? "收入" : "支出",
-                        String(format: "%.2f", amount.value),
-                        categoryText(in: rest, removing: amount.range, fallback: pendingTitle)
-                    ])
+                    appendRow(
+                        line: line,
+                        dateText: date.text,
+                        amount: amount.value,
+                        income: Self.detectIncome(line: line, amount: amount.value, signed: amount.signed),
+                        merchant: merchantInLine,
+                        account: accountInLine
+                    )
                     clearPending()
                 } else if let value = pendingAmount {
                     // 截图里金额常被识别在日期上一行
-                    rows.append([
-                        date.text,
-                        (pendingIncome ?? detectIncome(line: line, amount: value, signed: false)) ? "收入" : "支出",
-                        String(format: "%.2f", value),
-                        categoryText(in: rest, removing: nil, fallback: pendingTitle)
-                    ])
+                    appendRow(
+                        line: line,
+                        dateText: date.text,
+                        amount: value,
+                        income: pendingIncome ?? Self.detectIncome(line: line, amount: value, signed: false),
+                        merchant: merchantInLine,
+                        account: accountInLine
+                    )
                     clearPending()
                 } else {
                     pendingDate = date.text
                     pendingAge = 0
-                    let leftover = rest.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !leftover.isEmpty, leftover.count <= 12 {
-                        pendingTitle = leftover
+                    if !merchantInLine.isEmpty, merchantInLine.count <= 18 {
+                        pendingTitle = merchantInLine
                     }
                 }
                 continue
             }
 
-            // 2. 没日期但有金额
+            // 2. 没日期但有金额：先配上一行的日期，再配「今天 / 昨天」分组
             if let amount, amount.value > 0 {
-                if let dateText = pendingDate {
-                    rows.append([
-                        dateText,
-                        detectIncome(line: line, amount: amount.value, signed: amount.signed) ? "收入" : "支出",
-                        String(format: "%.2f", amount.value),
-                        categoryText(in: rest, removing: amount.range, fallback: pendingTitle)
-                    ])
+                if let dateText = pendingDate ?? contextDate {
+                    appendRow(
+                        line: line,
+                        dateText: dateText,
+                        amount: amount.value,
+                        income: Self.detectIncome(line: line, amount: amount.value, signed: amount.signed),
+                        merchant: merchantInLine,
+                        account: accountInLine
+                    )
                     clearPending()
                 } else {
                     pendingAmount = amount.value
-                    pendingIncome = detectIncome(line: line, amount: amount.value, signed: amount.signed)
+                    pendingIncome = Self.detectIncome(line: line, amount: amount.value, signed: amount.signed)
+                    if !merchantInLine.isEmpty { pendingTitle = merchantInLine }
+                    if !accountInLine.isEmpty { pendingAccount = accountInLine }
                     pendingAge = 0
                 }
                 continue
             }
 
-            // 3. 纯文字：大概率是商户名，留给下一行用
-            let plain = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !plain.isEmpty, plain.count <= 18,
-               !plain.contains("账单"), !plain.contains("统计"),
-               !plain.contains("共"), !plain.contains("笔") {
-                pendingTitle = plain
+            // 3. 纯文字：可能是商户名，也可能是「零钱 / 花呗」这类付款方式，留给下一行用
+            if !merchantInLine.isEmpty, merchantInLine.count <= 18 {
+                pendingTitle = merchantInLine
+            }
+            if !accountInLine.isEmpty, !pendingTitle.isEmpty {
+                pendingAccount = accountInLine
             }
 
             // 隔了两行还没等到另一半，就不再拿它去配对，避免错行
@@ -287,27 +332,156 @@ enum BillTextParser {
                     pendingDate = nil
                     pendingAmount = nil
                     pendingIncome = nil
+                    pendingAccount = nil
                     pendingAge = 0
                 }
             }
         }
 
         guard !rows.isEmpty else { return nil }
+
+        // 整张账单只有一种付款方式时（微信截图通常只显示「零钱」），把漏掉的那些补上
+        if seenAccounts.count == 1, let only = seenAccounts.first {
+            rows = rows.map { row in
+                var fixed = row
+                if fixed.count >= 6, fixed[5].isEmpty { fixed[5] = only }
+                return fixed
+            }
+        }
+
         return BillTable(
             mode: .freeform,
-            header: ["日期", "收支", "金额", "分类"],
+            header: freeformHeader,
             rows: rows,
             summary: "自由文本 · 共 \(rows.count) 条"
         )
     }
 
-    private static func categoryText(in text: String, removing range: NSRange?, fallback: String) -> String {
-        let target = range ?? NSRange(location: NSNotFound, length: 0)
-        var result = extractCategory(text, removing: target)
-        if result == "其他", !fallback.isEmpty {
-            result = fallback
+    /// 汇总行（本月支出、共 5 笔）不能当成一笔账
+    private static func isNoiseLine(_ line: String) -> Bool {
+        let summaryWords = ["合计", "总计", "汇总", "本月支出", "本月收入", "本月结余",
+                            "上月支出", "上月收入", "本年支出", "本年收入",
+                            "笔记录", "笔账单", "统计时间", "导出时间", "收入：", "支出："]
+        if summaryWords.contains(where: { line.contains($0) }) { return true }
+        if line.hasPrefix("共") && line.contains("笔") { return true }
+        return false
+    }
+
+    private static func groupHeaderDate(_ line: String) -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= 8 else { return nil }
+        if trimmed.contains("今天") { return dayString(offset: 0) }
+        if trimmed.contains("昨天") { return dayString(offset: -1) }
+        if trimmed.contains("前天") { return dayString(offset: -2) }
+        return nil
+    }
+
+    private static func dayString(offset: Int) -> String {
+        let date = Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()
+        return dayStampFormatter.string(from: date)
+    }
+
+    private static let dayStampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    // MARK: - 商户 / 付款方式
+
+    /// 付款方式关键词。顺序有讲究：先信用卡再银行卡，先花呗再支付宝，避免被宽泛词抢走。
+    static let fundAccountKeywords: [(name: String, words: [String])] = [
+        ("微信", ["零钱通", "零钱", "微信支付", "微信"]),
+        ("花呗", ["花呗"]),
+        ("信用卡", ["信用卡", "贷记卡"]),
+        ("支付宝", ["余额宝", "支付宝"]),
+        ("储蓄卡", ["储蓄卡", "借记卡", "银行卡"]),
+        ("现金", ["现金"])
+    ]
+
+    /// 从一行文字里判断这笔是用什么付的
+    static func detectFundAccountName(in text: String) -> String {
+        for item in fundAccountKeywords where item.words.contains(where: { text.contains($0) }) {
+            return item.name
         }
-        return result
+        return ""
+    }
+
+    private static let merchantNoise: [String] = {
+        var list = [
+            "支出", "收入", "付款", "收款", "消费", "转账", "还款", "缴费", "退款",
+            "交易成功", "支付成功", "交易关闭", "等待付款", "已存入零钱", "已存入", "已收钱",
+            "对方已收钱", "退款成功", "支付失败", "交易失败", "已完成", "进行中",
+            "人民币", "账单", "明细"
+        ]
+        for item in fundAccountKeywords {
+            list.append(contentsOf: item.words)
+        }
+        return list
+    }()
+
+    /// 从一行文字里挑出商户名（去掉金额、时间、状态、付款方式后剩下的最长片段）
+    private static func merchantName(from text: String, removing range: NSRange?) -> String {
+        var working = text
+        if let range { working = replaceRange(range, in: working, with: " ") }
+        working = removeMatches("\\d{1,2}:\\d{2}(:\\d{2})?", in: working)
+        working = removeMatches("\\d{4}\\s*[-/.年]\\s*\\d{1,2}\\s*[-/.月]\\s*\\d{1,2}\\s*日?", in: working)
+        working = removeMatches("\\d+(\\.\\d+)?", in: working)
+
+        for word in merchantNoise {
+            working = working.replacingOccurrences(of: word, with: " ")
+        }
+
+        let separators = CharacterSet(charactersIn: "-—|/\\,;:：、。·*#（）()[]【】\"'~!?！？+＋")
+        let pieces = working
+            .components(separatedBy: separators)
+            .flatMap { $0.components(separatedBy: .whitespaces) }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { piece in
+                guard !piece.isEmpty, piece.count <= 30 else { return false }
+                return piece.rangeOfCharacter(from: CharacterSet.letters) != nil
+            }
+
+        // 支付宝/微信截图里「餐饮美食」「日用百货」这类分类词常和商户挤在同一行，
+        // 别把它当商户名，优先挑真正的名字。
+        let names = pieces.filter { !categoryAliases.contains($0) }
+        return (names.max(by: { $0.count < $1.count }) ?? pieces.max(by: { $0.count < $1.count })) ?? ""
+    }
+
+    /// 只包含分类词、不含商户信息的片段
+    private static let categoryAliases: Set<String> = [
+        "餐饮", "餐饮美食", "美食", "交通", "交通出行", "购物", "日用百货",
+        "居住", "生活缴费", "医疗", "健康", "教育", "娱乐", "人情", "转账"
+    ]
+
+    // MARK: - 分类推断
+
+    /// 商户名 → 内置分类名。命中就能自动对上「餐饮/交通/购物…」，不会让用户去建一堆新分类。
+    private static let categoryHints: [(name: String, words: [String])] = [
+        ("餐饮", ["美团", "饿了么", "肯德基", "麦当劳", "必胜客", "星巴克", "瑞幸", "喜茶", "蜜雪",
+                 "海底捞", "沙县", "拉面", "餐", "饭", "面馆", "火锅", "烧烤", "咖啡", "奶茶",
+                 "茶饮", "小吃", "食堂", "外卖", "便当"]),
+        ("交通", ["滴滴", "高德打车", "曹操", "地铁", "公交", "单车", "哈啰", "青桔", "加油",
+                 "石化", "石油", "停车", "高速", "ETC", "铁路", "12306", "航空", "机票",
+                 "出租车", "打车"]),
+        ("居住", ["房租", "租金", "物业", "水费", "电费", "燃气", "煤气", "宽带", "电信",
+                 "移动", "联通", "供暖"]),
+        ("医疗", ["医院", "诊所", "药房", "药店", "体检", "挂号", "口腔", "牙科"]),
+        ("教育", ["学费", "课程", "培训", "书店", "当当", "学校", "教育"]),
+        ("娱乐", ["电影", "影院", "万达", "游戏", "Steam", "KTV", "腾讯视频", "爱奇艺",
+                 "优酷", "哔哩", "会员", "演出", "门票"]),
+        ("购物", ["淘宝", "天猫", "京东", "拼多多", "唯品会", "苏宁", "超市", "商场",
+                 "百货", "优衣库", "耐克", "阿迪", "旗舰店", "购物"]),
+        ("人情", ["红包", "礼金", "份子"])
+    ]
+
+    private static func guessCategory(merchant: String, fallbackText: String) -> String {
+        let haystack = merchant + " " + fallbackText
+        for hint in categoryHints where hint.words.contains(where: { haystack.contains($0) }) {
+            return hint.name
+        }
+        return "其他"
     }
 
     // MARK: - 正则工具
@@ -370,6 +544,23 @@ enum BillTextParser {
            let m = group(match, 1, in: line), let d = group(match, 2, in: line),
            let mi = Int(m), let di = Int(d), (1...12).contains(mi), (1...31).contains(di) {
             return ExtractedDate(text: composed(year, mi, di, from: match, in: line), range: match.range)
+        }
+
+        // 今天 / 昨天 / 前天（微信账单列表常见，只有相对日期）
+        for (word, offset) in [("今天", 0), ("昨天", -1), ("前天", -2)] {
+            if let range = line.range(of: word) {
+                let nsRange = NSRange(range, in: line)
+                let tail = (line as NSString).substring(from: NSMaxRange(nsRange))
+                var text = dayString(offset: offset)
+                if let time = firstMatch("^\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?", in: tail),
+                   let h = group(time, 1, in: tail), let mi = group(time, 2, in: tail) {
+                    let sec = group(time, 3, in: tail) ?? "00"
+                    if let hour = Int(h), (0...23).contains(hour) {
+                        text += String(format: " %02d:%02d:%02d", hour, Int(mi) ?? 0, Int(sec) ?? 0)
+                    }
+                }
+                return ExtractedDate(text: text, range: nsRange)
+            }
         }
 
         return nil
@@ -453,25 +644,15 @@ enum BillTextParser {
         return false
     }
 
-    // MARK: - 摘要/商户
+    // MARK: - 通用工具
 
-    private static func extractCategory(_ text: String, removing amountRange: NSRange) -> String {
-        var working = replaceRange(amountRange, in: text, with: " ")
-        let noise = ["支出", "收入", "付款", "收款", "消费", "交易成功", "支付成功", "已存入零钱",
-                     "不计收支", "元", "人民币", "余额", "零钱", "花呗", "银行卡"]
-        for word in noise {
-            working = working.replacingOccurrences(of: word, with: " ")
-        }
-        let separators = CharacterSet(charactersIn: "-—|/\\,;:：、。·*#（）()[]【】\"'")
-        working = working.components(separatedBy: separators).joined(separator: " ")
-        working = working
-            .components(separatedBy: .whitespaces)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if working.isEmpty { return "其他" }
-        if working.count > 16 { return String(working.prefix(16)) }
-        return working
+    private static func removeMatches(_ pattern: String, in text: String) -> String {
+        guard let re = regex(pattern) else { return text }
+        return re.stringByReplacingMatches(
+            in: text,
+            options: [],
+            range: NSRange(location: 0, length: (text as NSString).length),
+            withTemplate: " "
+        )
     }
 }

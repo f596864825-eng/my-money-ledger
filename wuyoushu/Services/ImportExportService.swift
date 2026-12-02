@@ -674,9 +674,30 @@ final class ImportExportService: ObservableObject {
     }
 
     nonisolated private func matchFundAccount(_ name: String?) -> String? {
-        guard let name = name else { return nil }
-        let lowercased = name.lowercased()
-        return FundAccount.all.first { $0.name.lowercased().contains(lowercased) }?.key
+        guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let lowercased = raw.lowercased()
+
+        // 1. 完全一致
+        if let exact = FundAccount.all.first(where: { $0.name.lowercased() == lowercased }) {
+            return exact.key
+        }
+        // 2. 账单里写的是账户名的扩展，如「微信支付」「招商银行信用卡」
+        if let contained = FundAccount.all.first(where: { lowercased.contains($0.name.lowercased()) }) {
+            return contained.key
+        }
+        // 3. 常见叫法：零钱/零钱通 → 微信，余额宝 → 支付宝，银行卡 → 储蓄卡
+        let aliases: [(key: String, words: [String])] = [
+            ("wechat", ["零钱通", "零钱", "微信"]),
+            ("huabei", ["花呗"]),
+            ("credit", ["信用卡", "贷记卡"]),
+            ("alipay", ["余额宝", "支付宝", "余额"]),
+            ("debit", ["储蓄卡", "借记卡", "银行卡", "银行"]),
+            ("cash", ["现金"])
+        ]
+        for alias in aliases where alias.words.contains(where: { lowercased.contains($0) }) {
+            return alias.key
+        }
+        return nil
     }
 
     private func parseAmount(_ string: String?) -> Double? {
