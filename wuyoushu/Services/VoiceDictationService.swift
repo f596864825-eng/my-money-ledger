@@ -23,6 +23,16 @@ final class VoiceDictationService: ObservableObject {
 
     var isSupported: Bool { recognizer?.isAvailable ?? false }
 
+    /// 视图被移走时兜底关掉音频，避免麦克风一直占用。
+    deinit {
+        if engine.isRunning {
+            engine.stop()
+        }
+        task?.cancel()
+        request?.endAudio()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
     // MARK: - 权限
 
     func requestPermission() async -> Bool {

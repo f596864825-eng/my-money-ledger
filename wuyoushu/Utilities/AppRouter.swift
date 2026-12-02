@@ -20,6 +20,7 @@ final class AppRouter: ObservableObject {
         var isIncome: Bool? = nil
         var imagePath: String? = nil
         var date: Date? = nil
+        var fundAccountKey: String? = nil
         var candidates: [ParsedTransactionCandidatePayload]? = nil
         var eventID: String? = nil
     }
@@ -85,6 +86,19 @@ final class AppRouter: ObservableObject {
         case .quickRecord:
             presentQuickRecord(with: RecordParams())
         }
+    }
+
+    /// 语音浮窗里点「改一改」：带着识别结果打开记一笔，让用户手动微调。
+    func presentQuickRecord(withVoiceDraft draft: VoiceBillDraft) {
+        var params = RecordParams()
+        params.amount = draft.amount
+        params.categoryKey = draft.categoryKey
+        let trimmedNote = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        params.note = trimmedNote.isEmpty ? nil : trimmedNote
+        params.isIncome = draft.isIncome
+        params.date = draft.date
+        params.fundAccountKey = draft.fundAccountKey
+        presentQuickRecord(with: params)
     }
 
     func triggerWishToAsset(name: String, category: String, purchasePrice: Double) {

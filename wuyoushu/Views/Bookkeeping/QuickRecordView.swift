@@ -1388,6 +1388,9 @@ struct QuickRecordView: View {
             if let noteValue = params.note {
                 note = noteValue
             }
+            if let fundKey = params.fundAccountKey {
+                selectedFundAccount = fundKey
+            }
             if let candidates = params.candidates, !candidates.isEmpty {
                 parsedCandidates = candidates
                 selectedCandidateIDs = Set(candidates.prefix(1).map(\.id))
@@ -1712,33 +1715,7 @@ struct QuickRecordView: View {
     }
 
     private func updateWidgetData() {
-        guard let defaults = UserDefaults(suiteName: Constants.Bookkeeping.widgetSuiteName) else { return }
-
-        let today = Date()
-        let dayStart = today.startOfDay
-        let dayEnd = Calendar.current.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
-        let request: NSFetchRequest<BookkeepingTransaction> = BookkeepingTransaction.fetchRequest()
-        request.predicate = NSPredicate(
-            format: "date >= %@ AND date < %@ AND isIncome == NO AND categoryKey != %@",
-            dayStart as NSDate,
-            dayEnd as NSDate,
-            "transfer"
-        )
-
-        do {
-            let transactions = try viewContext.fetch(request)
-            let totalExpense = transactions.reduce(0.0) { $0 + $1.normalizedAmount }
-            let summary = TodaySummary(
-                totalExpense: totalExpense,
-                transactionCount: transactions.count,
-                dateString: today.shortDateString
-            )
-            if let data = try? JSONEncoder().encode(summary) {
-                defaults.set(data, forKey: Constants.Bookkeeping.widgetTodaySummaryKey)
-            }
-        } catch {
-            // Silent
-        }
+        TodayWidgetSync.refresh(in: viewContext)
     }
 }
 

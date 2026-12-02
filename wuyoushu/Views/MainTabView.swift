@@ -48,6 +48,9 @@ struct MainTabView: View {
                         quickRecordPresented: router.showQuickRecordSheet,
                         openQuickRecord: { router.trigger(.quickRecord) }
                     )
+
+                    VoiceFloatingAssistant(barReservedHeight: reservedBarHeight)
+                        .zIndex(3)
                 }
             }
             .ignoresSafeArea(edges: .bottom)
