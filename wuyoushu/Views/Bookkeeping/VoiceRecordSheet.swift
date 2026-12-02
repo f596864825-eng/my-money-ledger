@@ -30,7 +30,9 @@ struct VoiceRecordSheet: View {
                 VStack(spacing: 18) {
                     transcriptCard
                     micArea
-                    exampleRow
+                    if draft == nil {
+                        exampleRow
+                    }
 
                     if permissionDenied {
                         permissionCard

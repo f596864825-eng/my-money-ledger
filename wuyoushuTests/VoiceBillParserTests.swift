@@ -99,4 +99,36 @@ final class VoiceBillParserTests: XCTestCase {
         XCTAssertTrue(draft.isIncome)
         XCTAssertEqual(draft.categoryKey, "refund")
     }
+
+    func test_wechat_fund_account() {
+        let draft = VoiceBillParser.parse("微信付了12块", now: fixedNow)
+
+        XCTAssertEqual(draft.amount ?? 0, 12, accuracy: 0.001)
+        XCTAssertEqual(draft.fundAccountKey, "wechat")
+    }
+
+    func test_today_breakfast_with_yuan() {
+        let draft = VoiceBillParser.parse("今天早餐8元", now: fixedNow)
+
+        XCTAssertEqual(draft.amount ?? 0, 8, accuracy: 0.001)
+        XCTAssertEqual(draft.note, "早餐")
+        XCTAssertEqual(draft.categoryKey, "dining")
+        XCTAssertTrue(Calendar.current.isDate(draft.date, inSameDayAs: fixedNow))
+    }
+
+    func test_chinese_numeral_thousand_and_fifty() {
+        // 一千零五十 = 1050
+        let draft = VoiceBillParser.parse("交电费一千零五十", now: fixedNow)
+
+        XCTAssertEqual(draft.amount ?? 0, 1050, accuracy: 0.001)
+        XCTAssertEqual(draft.categoryKey, "housing")
+    }
+
+    func test_chinese_numeral_three_hundred_fifty() {
+        // 三百五 = 350（口语省略了「十」）
+        let draft = VoiceBillParser.parse("买衣服花了三百五", now: fixedNow)
+
+        XCTAssertEqual(draft.amount ?? 0, 350, accuracy: 0.001)
+        XCTAssertEqual(draft.categoryKey, "shopping")
+    }
 }

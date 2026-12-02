@@ -128,10 +128,14 @@ struct SwipeActionRow<Content: View>: View {
                 }
 
                 var target = dragStartOffset + dx
-                if target > maxLeading {
+                if maxLeading == 0 {
+                    target = min(target, 0)
+                } else if target > maxLeading {
                     target = maxLeading + (target - maxLeading) * 0.3
                 }
-                if target < -maxTrailing {
+                if maxTrailing == 0 {
+                    target = max(target, 0)
+                } else if target < -maxTrailing {
                     target = -maxTrailing + (target + maxTrailing) * 0.3
                 }
                 offset = target
