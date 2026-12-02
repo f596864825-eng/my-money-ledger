@@ -60,7 +60,7 @@ struct MoneyBackupView: View {
             isPresented: $isExporting,
             document: document,
             contentType: .json,
-            defaultFilename: "我的钱-账户备份-\(Self.fileStamp())"
+            defaultFilename: "金库-账户备份-\(Self.fileStamp())"
         ) { result in
             switch result {
             case .success:
@@ -151,7 +151,7 @@ struct MoneyBackupView: View {
         } catch {
             showAlert(
                 title: "无法读取备份",
-                message: "请确认选择的是「我的钱-账户备份」导出的 .json 文件。\n\n\(error.localizedDescription)"
+                message: "请确认选择的是「金库-账户备份」导出的 .json 文件。\n\n\(error.localizedDescription)"
             )
         }
     }

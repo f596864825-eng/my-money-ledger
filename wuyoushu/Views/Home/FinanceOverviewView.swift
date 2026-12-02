@@ -16,6 +16,7 @@ struct FinanceOverviewView: View {
         case card(CreditCard?)
         case backup
         case history
+        case whereabouts
         case detail(NSManagedObjectID)
 
         var id: String {
@@ -24,6 +25,7 @@ struct FinanceOverviewView: View {
             case .card(let card): return "card-\(card?.id.uuidString ?? "new")"
             case .backup: return "backup"
             case .history: return "history"
+            case .whereabouts: return "whereabouts"
             case .detail(let objectID): return "detail-\(objectID.uriRepresentation().absoluteString)"
             }
         }
@@ -57,6 +59,7 @@ struct FinanceOverviewView: View {
                     quickRecordButton
                     cashAndDebtRow
                     recentSection
+                    whereaboutsEntry
                     balanceSection
                     creditCardSection
                     cumulativeCard
@@ -102,6 +105,11 @@ struct FinanceOverviewView: View {
                     MoneyHistoryView()
                 }
                 .navigationViewStyle(.stack)
+            case .whereabouts:
+                NavigationView {
+                    WhereaboutsView()
+                }
+                .navigationViewStyle(.stack)
             case .detail(let objectID):
                 NavigationView {
                     BillDetailView(transactionID: objectID)
@@ -124,7 +132,7 @@ struct FinanceOverviewView: View {
                 )
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("我的钱")
+                Text("金库")
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.textPrimary)
                 Text("日常账本")
@@ -402,6 +410,43 @@ struct FinanceOverviewView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    /// 「钱去哪了」入口：不弹窗、不打断，只给一个安静的入口。
+    private var whereaboutsEntry: some View {
+        Button {
+            Haptics.selection()
+            activeSheet = .whereabouts
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "chart.pie.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color.actionPrimary))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("钱去哪了")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.textPrimary)
+                    Text("哪部分是跑不掉的，哪部分是你自己花的")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.textTertiary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.textTertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .dsCard(radius: DS.Radius.group)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
     private func recentRow(_ item: RecentTransactionItem) -> some View {
