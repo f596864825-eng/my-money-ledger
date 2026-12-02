@@ -137,17 +137,21 @@ final class WhereaboutsAnalyzerTests: XCTestCase {
 
         // 房租 3500 + 话费 59 + 会员 25
         XCTAssertEqual(report.fixedTotal, 3584, accuracy: 0.01)
-        XCTAssertEqual(
-            Set(report.fixedItems.map { $0.title }),
-            Set(["房租", "话费", "会员续费"])
-        )
+        // 分类名走本地化，测试进程里可能是英文，所以这里只比数量和金额
+        XCTAssertEqual(report.fixedItems.count, 3)
+        XCTAssertEqual(report.fixedItems.first?.amount ?? 0, 3500, accuracy: 0.01)
     }
 
     /// 超市一个月 3 次、上月 2 次且金额接近，最容易被误判成"固定支出"。
     func test_frequent_shopping_is_not_treated_as_fixed() {
         let report = novemberReport()
-        let shoppingFixed = report.fixedItems.filter { $0.amount >= 600 }
-        XCTAssertTrue(shoppingFixed.isEmpty, "超市 618 元不应该被算进底盘")
+
+        // 底盘里只有 3500 / 59 / 25 三项，618 不该出现
+        XCTAssertEqual(report.fixedItems.count, 3)
+        XCTAssertFalse(
+            report.fixedItems.contains { abs($0.amount - 618) < 0.01 },
+            "超市 618 元不应该被算进底盘"
+        )
 
         let living = report.buckets.first { $0.id == "living" }
         XCTAssertEqual(living?.amount ?? 0, 658, accuracy: 0.01)
@@ -186,7 +190,8 @@ final class WhereaboutsAnalyzerTests: XCTestCase {
         let report = novemberReport()
 
         XCTAssertEqual(report.repeats.count, 3)
-        XCTAssertEqual(report.repeats.first?.title, "饮品")
+        // 咖啡的 groupingKey 是子分类 drink（标题会本地化，这里比 key）
+        XCTAssertEqual(report.repeats.first?.id, "drink")
         XCTAssertEqual(report.repeats.first?.count, 15)
         // 270 / 30 天 × 365
         XCTAssertEqual(report.repeats.first?.annual ?? 0, 3285, accuracy: 1)
@@ -194,11 +199,11 @@ final class WhereaboutsAnalyzerTests: XCTestCase {
 
     func test_repeats_excludes_big_tickets_and_low_frequency() {
         let report = novemberReport()
-        let titles = Set(report.repeats.map { $0.title })
+        let ids = Set(report.repeats.map { $0.id })
 
-        XCTAssertFalse(titles.contains("日用品"), "超市只出现 3 次，不该进重复清单")
-        XCTAssertFalse(titles.contains("衣服"), "单笔 699 不算重复的小事")
-        XCTAssertFalse(titles.contains("房租"), "房租在底盘里，不该重复出现")
+        XCTAssertFalse(ids.contains("daily"), "超市只出现 3 次，不该进重复清单")
+        XCTAssertFalse(ids.contains("clothes"), "单笔 699 不算重复的小事")
+        XCTAssertFalse(ids.contains("rent"), "房租在底盘里，不该重复出现")
     }
 
     // MARK: - 和上月比

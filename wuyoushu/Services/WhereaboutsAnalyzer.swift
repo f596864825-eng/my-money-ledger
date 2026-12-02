@@ -309,7 +309,11 @@ enum WhereaboutsAnalyzer {
         switch tx.categoryKey {
         case "dining":
             return "eat"
-        case "shopping", "entertainment", "social":
+        case "shopping":
+            // 超市日用品是"过日子"，衣服数码才算"想要的"
+            if tx.subcategoryKey == "daily" { return "living" }
+            return "want"
+        case "entertainment", "social":
             return "want"
         case "medical", "other":
             return "unexpected"
