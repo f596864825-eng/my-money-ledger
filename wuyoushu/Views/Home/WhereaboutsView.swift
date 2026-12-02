@@ -445,6 +445,13 @@ struct WhereaboutsView: View {
                 .foregroundStyle(Color.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if let reason = comparison.reason {
+                Text(reason)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(comparison.delta > 0 ? Color.expenseRed : Color.incomeGreen)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if let detail = comparison.detail {
                 Text(detail)
                     .font(.system(size: 12))
