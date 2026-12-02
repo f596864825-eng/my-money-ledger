@@ -17,6 +17,8 @@ struct MoneyHistoryView: View {
     @State private var activeSheet: HistorySheet? = nil
     @State private var deletedBill: DeletedBill?
     @State private var saveErrorMessage: String?
+    /// 列表里同一时间只允许滑开一行
+    @State private var openSwipeRowID: UUID?
 
     /// 从统计页进来时，直接定位到统计页正在看的那个月。
     init(initialMonth: Date = Date()) {
@@ -350,6 +352,9 @@ struct MoneyHistoryView: View {
 
             ForEach(Array(group.transactions.enumerated()), id: \.element.id) { index, tx in
                 SwipeActionRow(
+                    rowID: tx.id,
+                    openRowID: openSwipeRowID,
+                    setOpenRowID: { openSwipeRowID = $0 },
                     leading: SwipeActionItem(
                         title: "编辑",
                         systemImage: "square.and.pencil",
@@ -435,12 +440,14 @@ struct MoneyHistoryView: View {
 
     private func openDetail(_ transaction: BookkeepingTransaction) {
         Haptics.selection()
+        openSwipeRowID = nil
         activeSheet = .detail(transaction.objectID)
     }
 
     /// 列表里直接删除（右滑到底或点删除按钮），删完给 5 秒撤销机会。
     private func delete(_ transaction: BookkeepingTransaction) {
         guard !transaction.isDeleted else { return }
+        openSwipeRowID = nil
         let titleText = title(for: transaction)
         guard let snapshot = BillDeleter.delete(transaction, in: viewContext) else {
             saveErrorMessage = "删除失败，请重试。"

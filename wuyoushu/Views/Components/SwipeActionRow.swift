@@ -23,6 +23,13 @@ struct SwipeActionItem {
 /// 为什么用 `simultaneousGesture`：普通 `gesture` 会抢走外层 ScrollView 的纵向滚动，
 /// 同时识别之后纵向仍然交给列表滚动，横向才移动卡片。
 struct SwipeActionRow<Content: View>: View {
+    /// 这一行的身份，用来和「当前打开的行」比对
+    private let rowID: UUID
+    /// 同一个列表里当前被滑开的那一行；滑开新的一行时，上一行会自动收回
+    private let openRowID: UUID?
+    /// 把「当前打开的行」写回列表
+    private let setOpenRowID: ((UUID?) -> Void)?
+
     private let leading: SwipeActionItem?
     private let trailing: SwipeActionItem?
     private let cornerRadius: CGFloat
@@ -38,11 +45,17 @@ struct SwipeActionRow<Content: View>: View {
     private let fullSwipeRatio: CGFloat = 2.0
 
     init(
+        rowID: UUID,
+        openRowID: UUID? = nil,
+        setOpenRowID: ((UUID?) -> Void)? = nil,
         leading: SwipeActionItem? = nil,
         trailing: SwipeActionItem? = nil,
         cornerRadius: CGFloat = 10,
         @ViewBuilder content: @escaping () -> Content
     ) {
+        self.rowID = rowID
+        self.openRowID = openRowID
+        self.setOpenRowID = setOpenRowID
         self.leading = leading
         self.trailing = trailing
         self.cornerRadius = cornerRadius
@@ -64,6 +77,22 @@ struct SwipeActionRow<Content: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .contentShape(Rectangle())
         .simultaneousGesture(swipeGesture)
+        .onChange(of: openRowID) { newValue in
+            // 别的行被滑开了，这一行自动收回
+            guard newValue != rowID, offset != 0 else { return }
+            close(animated: true)
+        }
+    }
+
+    /// 告诉列表「现在是我被滑开了」，别的行收到后会自己收回
+    private func claimOpenSlot() {
+        guard openRowID != rowID else { return }
+        setOpenRowID?(rowID)
+    }
+
+    private func releaseOpenSlot() {
+        guard openRowID == rowID else { return }
+        setOpenRowID?(nil)
     }
 
     // MARK: - 底下露出的按钮
@@ -122,9 +151,16 @@ struct SwipeActionRow<Content: View>: View {
 
                 if !isTracking {
                     // 纵向为主的手势交给列表滚动，不接管
-                    guard abs(dx) > abs(dy) * 1.2, abs(dx) > 8 else { return }
+                    guard abs(dx) > abs(dy) * 1.2, abs(dx) > 8 else {
+                        // 列表在滚：顺手把别的行滑开的收回，免得一堆开着
+                        if abs(dy) > abs(dx), openRowID != nil, openRowID != rowID {
+                            setOpenRowID?(nil)
+                        }
+                        return
+                    }
                     isTracking = true
                     dragStartOffset = offset
+                    claimOpenSlot()
                 }
 
                 var target = dragStartOffset + dx
@@ -180,6 +216,7 @@ struct SwipeActionRow<Content: View>: View {
     }
 
     private func close(animated: Bool) {
+        releaseOpenSlot()
         if animated {
             withAnimation(DS.Motion.snappy) { offset = 0 }
         } else {

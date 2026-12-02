@@ -38,6 +38,8 @@ struct FinanceOverviewView: View {
 
     @State private var deletedBill: DeletedBill?
     @State private var saveErrorMessage: String?
+    /// 列表里同一时间只允许滑开一行
+    @State private var openSwipeRowID: UUID?
 
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
@@ -341,6 +343,9 @@ struct FinanceOverviewView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(vm.recentTransactions.enumerated()), id: \.element.id) { index, item in
                         SwipeActionRow(
+                            rowID: item.id,
+                            openRowID: openSwipeRowID,
+                            setOpenRowID: { openSwipeRowID = $0 },
                             leading: SwipeActionItem(
                                 title: "编辑",
                                 systemImage: "square.and.pencil",
@@ -591,11 +596,13 @@ struct FinanceOverviewView: View {
 
     private func openDetail(_ item: RecentTransactionItem) {
         Haptics.selection()
+        openSwipeRowID = nil
         activeSheet = .detail(item.objectID)
     }
 
     /// 首页最近记账：右滑到底直接删除，保留 5 秒撤销。
     private func delete(_ item: RecentTransactionItem) {
+        openSwipeRowID = nil
         guard let transaction = (try? viewContext.existingObject(with: item.objectID)) as? BookkeepingTransaction,
               !transaction.isDeleted else {
             saveErrorMessage = "这条记录已经不在了，刷新后再试。"
