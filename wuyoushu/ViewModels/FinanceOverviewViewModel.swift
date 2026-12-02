@@ -5,6 +5,8 @@ import Combine
 /// 首页「最近记账」用的轻量快照，避免视图直接持有 NSManagedObject。
 struct RecentTransactionItem: Identifiable {
     let id: UUID
+    /// 用来点进详情 / 滑动删除时定位这条记录
+    let objectID: NSManagedObjectID
     let title: String
     let emoji: String
     let dateText: String
@@ -87,6 +89,7 @@ final class FinanceOverviewViewModel: ObservableObject {
                 let title = Self.displayTitle(for: tx)
                 return RecentTransactionItem(
                     id: tx.id,
+                    objectID: tx.objectID,
                     title: title,
                     emoji: tx.categoryEmoji,
                     dateText: Self.dateText(for: tx.date),

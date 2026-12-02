@@ -16,6 +16,7 @@ struct FinanceOverviewView: View {
         case card(CreditCard?)
         case backup
         case history
+        case detail(NSManagedObjectID)
 
         var id: String {
             switch self {
@@ -23,9 +24,20 @@ struct FinanceOverviewView: View {
             case .card(let card): return "card-\(card?.id.uuidString ?? "new")"
             case .backup: return "backup"
             case .history: return "history"
+            case .detail(let objectID): return "detail-\(objectID.uriRepresentation().absoluteString)"
             }
         }
     }
+
+    /// 刚滑掉的账单，用来弹「撤销」。
+    private struct DeletedBill: Identifiable {
+        let id = UUID()
+        let title: String
+        let snapshot: BillSnapshot
+    }
+
+    @State private var deletedBill: DeletedBill?
+    @State private var saveErrorMessage: String?
 
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
@@ -53,6 +65,24 @@ struct FinanceOverviewView: View {
             }
             .background(Color.appPageBackground.ignoresSafeArea())
             .navigationBarHidden(true)
+            .overlay(alignment: .bottom) {
+                if let deletedBill {
+                    UndoToast(
+                        message: "已删除「\(deletedBill.title)」",
+                        action: { undoDelete(deletedBill) },
+                        onExpire: {
+                            if self.deletedBill?.id == deletedBill.id {
+                                self.deletedBill = nil
+                            }
+                        }
+                    )
+                    .padding(.horizontal, pagePadding)
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: deletedBill?.id)
+            .persistenceSaveErrorAlert($saveErrorMessage)
         }
         .onAppear { vm.loadTransactions(from: viewContext) }
         .sheet(item: $activeSheet) { sheet in
@@ -68,6 +98,11 @@ struct FinanceOverviewView: View {
             case .history:
                 NavigationView {
                     MoneyHistoryView()
+                }
+                .navigationViewStyle(.stack)
+            case .detail(let objectID):
+                NavigationView {
+                    BillDetailView(transactionID: objectID)
                 }
                 .navigationViewStyle(.stack)
             }
@@ -305,11 +340,32 @@ struct FinanceOverviewView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(vm.recentTransactions.enumerated()), id: \.element.id) { index, item in
-                        recentRow(item)
-                        if index != vm.recentTransactions.count - 1 {
-                            Divider()
-                                .background(Color.borderSoft)
-                                .padding(.leading, 52)
+                        SwipeActionRow(
+                            leading: SwipeActionItem(
+                                title: "编辑",
+                                systemImage: "square.and.pencil",
+                                tint: Color.brandPrimary600,
+                                action: { openDetail(item) }
+                            ),
+                            trailing: SwipeActionItem(
+                                title: "删除",
+                                systemImage: "trash",
+                                tint: Color.expenseRed,
+                                action: { delete(item) }
+                            ),
+                            cornerRadius: 10
+                        ) {
+                            VStack(spacing: 0) {
+                                recentRow(item)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { openDetail(item) }
+
+                                if index != vm.recentTransactions.count - 1 {
+                                    Divider()
+                                        .background(Color.borderSoft)
+                                        .padding(.leading, 52)
+                                }
+                            }
                         }
                     }
 
@@ -532,6 +588,38 @@ struct FinanceOverviewView: View {
     }
 
     // MARK: - Helpers
+
+    private func openDetail(_ item: RecentTransactionItem) {
+        Haptics.selection()
+        activeSheet = .detail(item.objectID)
+    }
+
+    /// 首页最近记账：右滑到底直接删除，保留 5 秒撤销。
+    private func delete(_ item: RecentTransactionItem) {
+        guard let transaction = (try? viewContext.existingObject(with: item.objectID)) as? BookkeepingTransaction else {
+            saveErrorMessage = "这条记录已经不在了，刷新后再试。"
+            return
+        }
+        guard let snapshot = BillDeleter.delete(transaction, in: viewContext) else {
+            saveErrorMessage = "删除失败，请重试。"
+            return
+        }
+        Haptics.warning()
+        deletedBill = DeletedBill(title: item.title, snapshot: snapshot)
+    }
+
+    private func undoDelete(_ bill: DeletedBill) {
+        bill.snapshot.restore(in: viewContext)
+        if PersistenceSaveCoordinator.save(viewContext) != nil {
+            saveErrorMessage = "撤销失败，请重新记一笔。"
+            return
+        }
+        Haptics.success()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            deletedBill = nil
+        }
+    }
+
     private func sectionHeader(title: String, systemImage: String, action: (() -> Void)? = nil) -> some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)

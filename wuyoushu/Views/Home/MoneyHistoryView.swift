@@ -15,10 +15,19 @@ struct MoneyHistoryView: View {
 
     @State private var selectedMonth: Date
     @State private var activeSheet: HistorySheet? = nil
+    @State private var deletedBill: DeletedBill?
+    @State private var saveErrorMessage: String?
 
     /// 从统计页进来时，直接定位到统计页正在看的那个月。
     init(initialMonth: Date = Date()) {
         _selectedMonth = State(initialValue: initialMonth.startOfMonth)
+    }
+
+    /// 刚被滑掉的账单，用来弹「撤销」。
+    private struct DeletedBill: Identifiable {
+        let id = UUID()
+        let title: String
+        let snapshot: BillSnapshot
     }
 
     /// iOS 15 上同一视图多个 .sheet 会互相抢占，收成一个路由。
@@ -138,6 +147,24 @@ struct MoneyHistoryView: View {
         }
         .background(Color.appPageBackground.ignoresSafeArea())
         .navigationBarHidden(true)
+        .overlay(alignment: .bottom) {
+            if let deletedBill {
+                UndoToast(
+                    message: "已删除「\(deletedBill.title)」",
+                    action: { undoDelete(deletedBill) },
+                    onExpire: {
+                        if self.deletedBill?.id == deletedBill.id {
+                            self.deletedBill = nil
+                        }
+                    }
+                )
+                .padding(.horizontal, pagePadding)
+                .padding(.bottom, 22)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: deletedBill?.id)
+        .persistenceSaveErrorAlert($saveErrorMessage)
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .monthPicker:
@@ -322,18 +349,32 @@ struct MoneyHistoryView: View {
             .padding(.bottom, 8)
 
             ForEach(Array(group.transactions.enumerated()), id: \.element.id) { index, tx in
-                Button {
-                    Haptics.selection()
-                    activeSheet = .detail(tx.objectID)
-                } label: {
-                    transactionRow(tx)
-                }
-                .buttonStyle(PressableButtonStyle(scale: 0.99))
+                SwipeActionRow(
+                    leading: SwipeActionItem(
+                        title: "编辑",
+                        systemImage: "square.and.pencil",
+                        tint: Color.brandPrimary600,
+                        action: { openDetail(tx) }
+                    ),
+                    trailing: SwipeActionItem(
+                        title: "删除",
+                        systemImage: "trash",
+                        tint: Color.expenseRed,
+                        action: { delete(tx) }
+                    ),
+                    cornerRadius: 10
+                ) {
+                    VStack(spacing: 0) {
+                        transactionRow(tx)
+                            .contentShape(Rectangle())
+                            .onTapGesture { openDetail(tx) }
 
-                if index != group.transactions.count - 1 {
-                    Divider()
-                        .background(Color.borderSoft)
-                        .padding(.leading, 54)
+                        if index != group.transactions.count - 1 {
+                            Divider()
+                                .background(Color.borderSoft)
+                                .padding(.leading, 54)
+                        }
+                    }
                 }
             }
             .padding(.bottom, 4)
@@ -391,6 +432,34 @@ struct MoneyHistoryView: View {
     }
 
     // MARK: - 工具
+
+    private func openDetail(_ transaction: BookkeepingTransaction) {
+        Haptics.selection()
+        activeSheet = .detail(transaction.objectID)
+    }
+
+    /// 列表里直接删除（右滑到底或点删除按钮），删完给 5 秒撤销机会。
+    private func delete(_ transaction: BookkeepingTransaction) {
+        let titleText = title(for: transaction)
+        guard let snapshot = BillDeleter.delete(transaction, in: viewContext) else {
+            saveErrorMessage = "删除失败，请重试。"
+            return
+        }
+        Haptics.warning()
+        deletedBill = DeletedBill(title: titleText, snapshot: snapshot)
+    }
+
+    private func undoDelete(_ bill: DeletedBill) {
+        bill.snapshot.restore(in: viewContext)
+        if PersistenceSaveCoordinator.save(viewContext) != nil {
+            saveErrorMessage = "撤销失败，请重新记一笔。"
+            return
+        }
+        Haptics.success()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            deletedBill = nil
+        }
+    }
 
     private func shiftMonth(_ delta: Int) {
         guard let newMonth = Calendar.current.date(byAdding: .month, value: delta, to: selectedMonth) else {

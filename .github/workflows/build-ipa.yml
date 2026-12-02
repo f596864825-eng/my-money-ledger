@@ -52,3 +52,35 @@ jobs:
           name: AssetLife-unsigned-IPA
           path: build/AssetLife-unsigned.ipa
           retention-days: 30
+
+  voice-parser-tests:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick an available iPhone simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available --json | python3 -c "import json,sys; data=json.load(sys.stdin)['devices']; print(next(d['udid'] for runtime, devices in data.items() if 'iOS' in runtime for d in devices if d['name'].startswith('iPhone')))")
+          echo "Using simulator: $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run voice bill parser tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project AssetLife.xcodeproj \
+            -scheme AssetLife \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:AssetLifeTests/VoiceBillParserTests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO

@@ -22,9 +22,7 @@ struct QuickRecordView: View {
     @State private var note = ""
     @State private var date = Date()
     @State private var transactionType: TransactionType = .expense
-    @State private var showDetails = false
     @State private var isRecognizingImage = false
-    @State private var showAddCategory = false
     @State private var selectedFundAccount: String?
     @State private var notInBudget: Bool = false
     @State private var autoDetectedBillSource: BillSource = .unknown
@@ -32,12 +30,14 @@ struct QuickRecordView: View {
     @State private var suppressTypeReset = false
     @State private var parsedCandidates: [ParsedTransactionCandidatePayload] = []
     @State private var selectedCandidateIDs: Set<String> = []
-    @State private var showCandidateSheet = false
     @State private var showDatePickerOverlay = false
     @State private var isCommittingTransaction = false
     @State private var importedShortcutEventID: String?
     @State private var isShortcutImportedContext = false
     @State private var saveErrorMessage: String?
+
+    /// iOS 15 同一个视图挂多个 .sheet 会互相抢占，统一收成一个路由。
+    @State private var activeSheet: QuickRecordSheet?
 
     @FocusState private var isNoteFocused: Bool
 
@@ -47,6 +47,40 @@ struct QuickRecordView: View {
     init(showBackButton: Bool = false, onDismiss: (() -> Void)? = nil) {
         self.showBackButton = showBackButton
         self.onDismiss = onDismiss
+    }
+
+    private enum QuickRecordSheet: String, Identifiable, Equatable {
+        case details
+        case addCategory
+        case candidates
+        case voice
+        case photoImport
+
+        var id: String { rawValue }
+    }
+
+    // 老代码里到处直接给这几个布尔量赋值，这里保留同名读写接口，内部走统一路由。
+    private var showDetails: Bool {
+        get { activeSheet == .details }
+        set { setSheet(.details, active: newValue) }
+    }
+
+    private var showAddCategory: Bool {
+        get { activeSheet == .addCategory }
+        set { setSheet(.addCategory, active: newValue) }
+    }
+
+    private var showCandidateSheet: Bool {
+        get { activeSheet == .candidates }
+        set { setSheet(.candidates, active: newValue) }
+    }
+
+    private func setSheet(_ sheet: QuickRecordSheet, active: Bool) {
+        if active {
+            activeSheet = sheet
+        } else if activeSheet == sheet {
+            activeSheet = nil
+        }
     }
 
     private var isIncome: Bool { transactionType == .income }
@@ -245,24 +279,37 @@ struct QuickRecordView: View {
             loadDefaults()
             loadPendingParams()
         }
-        .sheet(isPresented: $showDetails) {
-            RecordDetailsView(
-                note: $note,
-                date: $date,
-                transactionType: $transactionType,
-                selectedCategory: $selectedCategory,
-                selectedSubcategory: $selectedSubcategory
-            )
-        }
-        .sheet(isPresented: $showAddCategory) {
-            CustomCategoryFormView(
-                store: customCategoryStore,
-                isIncome: isIncome,
-                existingCategory: nil
-            )
-        }
-        .sheet(isPresented: $showCandidateSheet) {
-            candidateSelectionSheet
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .details:
+                RecordDetailsView(
+                    note: $note,
+                    date: $date,
+                    transactionType: $transactionType,
+                    selectedCategory: $selectedCategory,
+                    selectedSubcategory: $selectedSubcategory
+                )
+            case .addCategory:
+                CustomCategoryFormView(
+                    store: customCategoryStore,
+                    isIncome: isIncome,
+                    existingCategory: nil
+                )
+            case .candidates:
+                candidateSelectionSheet
+            case .voice:
+                VoiceRecordSheet { draft in
+                    applyVoiceDraft(draft)
+                }
+            case .photoImport:
+                PhotoPicker(
+                    onPick: { image in
+                        activeSheet = nil
+                        recognizePickedImage(image)
+                    },
+                    onCancel: { activeSheet = nil }
+                )
+            }
         }
         .persistenceSaveErrorAlert($saveErrorMessage)
         .onChange(of: transactionType) { _ in
@@ -368,17 +415,22 @@ struct QuickRecordView: View {
     // MARK: - Amount Display Bar
 
     private var amountDisplayBar: some View {
-        HStack(spacing: 10) {
-            // Camera icon
-            Button(action: {}) {
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 16))
+        HStack(spacing: 8) {
+            // 语音记账：说一句自动填金额/分类/备注
+            Button {
+                isNoteFocused = false
+                Haptics.tap()
+                activeSheet = .voice
+            } label: {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 15))
                     .foregroundColor(.warmTeal)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.warmTeal.opacity(0.12)))
                     .overlay(Circle().stroke(Color.warmTeal.opacity(0.22), lineWidth: 0.6))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle(scale: 0.9))
+            .accessibilityLabel("语音记账")
 
             TextField("备注（自动识别或手动输入）", text: $note)
                 .font(.system(size: 15))
@@ -432,6 +484,11 @@ struct QuickRecordView: View {
                     .cornerRadius(14)
                 }
 
+                quickActionChip(icon: "photo.on.rectangle", title: "截图识别") {
+                    isNoteFocused = false
+                    Haptics.selection()
+                    activeSheet = .photoImport
+                }
                 quickActionChip(icon: "calendar", title: dateText) {
                     isNoteFocused = false
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -950,6 +1007,79 @@ struct QuickRecordView: View {
 
     private func hapticFeedback() {
         Haptics.tap()
+    }
+
+    // MARK: - 语音 / 截图识别
+
+    /// 把语音解析出来的草稿填进记一笔页面。
+    private func applyVoiceDraft(_ draft: VoiceBillDraft) {
+        // 先定收支方向，再选分类，避免类型切换时把刚选好的分类清掉
+        if draft.categoryKey != nil || draft.amount != nil {
+            applyAutoTransactionType(draft.isIncome)
+        }
+
+        if let amount = draft.amount, amount > 0 {
+            amountString = amountInputString(from: amount)
+        }
+        if let key = draft.categoryKey {
+            selectedCategory = key
+            selectedSubcategory = nil
+        }
+        let trimmedNote = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedNote.isEmpty {
+            note = trimmedNote
+        }
+        if let fund = draft.fundAccountKey {
+            selectedFundAccount = fund
+        }
+        date = draft.date
+    }
+
+    /// 相册里挑一张账单截图 → 离线 OCR → 填进表单
+    private func recognizePickedImage(_ image: UIImage) {
+        isRecognizingImage = true
+
+        Task {
+            defer {
+                Task { @MainActor in
+                    isRecognizingImage = false
+                }
+            }
+
+            do {
+                let ocrResult = try await ProductionOCRService.shared.recognizeTextWithDetails(from: image)
+                let parser = ProductionTransactionParserService()
+                let parsedTransactions = parser.parse(ocrResult)
+                let parsed = parser.bestCandidate(from: parsedTransactions)
+
+                await MainActor.run {
+                    handleParsedTransactions(
+                        parsedTransactions,
+                        fallbackText: ocrResult.fullText,
+                        overwriteExisting: false
+                    )
+
+                    if parsedTransactions.isEmpty, let parsed = parsed {
+                        applyCandidatePayload(
+                            ParsedTransactionCandidatePayload(transaction: parsed),
+                            overwriteExisting: false,
+                            fallbackText: ocrResult.fullText
+                        )
+                    }
+
+                    if parsedTransactions.isEmpty, let compact = compactNote(from: ocrResult.fullText) {
+                        note = compact
+                    }
+                    if ocrResult.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        saveErrorMessage = "这张图里没认出文字，换一张账单截图试试。"
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    saveErrorMessage = "截图识别失败：\(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     // MARK: - Actions
@@ -1667,141 +1797,6 @@ struct RecordDetailsView: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Voice Record View
-
-struct VoiceRecordView: View {
-    @Binding var amountString: String
-    @Binding var note: String
-    @Binding var selectedCategory: String?
-    @Binding var isIncome: Bool
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var inputText = ""
-    @State private var isRecording = false
-    @State private var errorMessage: String?
-
-    private let speechService = SpeechRecognitionService()
-
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("输入描述，自动识别金额和分类")
-                        .font(.subheadline)
-                        .foregroundColor(.textSecondary)
-
-                    TextField("例如：午餐35元", text: $inputText)
-                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                }
-                .padding(.horizontal)
-
-                Button(action: {
-                    if isRecording {
-                        stopRecording()
-                    } else {
-                        startRecording()
-                    }
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: isRecording ? "stop.circle.fill" : "mic.circle.fill")
-                            .font(.title2)
-                        Text(isRecording ? "停止录音" : "语音输入")
-                            .font(.headline)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(isRecording ? Color.warmCoral : Color.warmTeal)
-                    .foregroundColor(.white)
-                    .cornerRadius(20)
-                }
-                .padding(.horizontal)
-
-                if isRecording {
-                    Text("正在聆听...")
-                        .font(.subheadline)
-                        .foregroundColor(.warmTeal)
-                }
-
-                if let error = errorMessage {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundColor(.warmCoral)
-                        .padding(.horizontal)
-                }
-
-                Button(action: parseAndFill) {
-                    Text("识别并填入")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color.warmYellow)
-                        .foregroundColor(.primary)
-                        .cornerRadius(20)
-                }
-                .disabled(inputText.isEmpty)
-                .padding(.horizontal)
-
-                Spacer()
-            }
-            .padding()
-            .background(Color.warmMint.opacity(0.3))
-            .navigationTitle("智能记账")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
-                        .foregroundColor(.warmTeal)
-                }
-            }
-        }
-    }
-
-    private func startRecording() {
-        Task {
-            do {
-                let authorized = await speechService.requestAuthorization()
-                guard authorized else {
-                    errorMessage = "请授权语音识别"
-                    return
-                }
-                isRecording = true
-                errorMessage = nil
-                let text = try await speechService.startRecording()
-                isRecording = false
-                if !text.isEmpty {
-                    inputText = text
-                }
-            } catch {
-                isRecording = false
-                errorMessage = "识别失败：\(error.localizedDescription)"
-            }
-        }
-    }
-
-    private func stopRecording() {
-        speechService.stopRecording()
-        isRecording = false
-    }
-
-    private func parseAndFill() {
-        let parser = MockTransactionParserService()
-        guard let result = parser.bestCandidate(from: parser.parse(inputText)) else { return }
-        if let amount = result.amount {
-            amountString = String(format: "%.0f", amount)
-        }
-        if let category = result.categoryKey {
-            selectedCategory = category
-        }
-        if let noteValue = result.note {
-            note = noteValue
-        }
-        if result.isIncome {
-            isIncome = true
-        }
-        dismiss()
     }
 }
 
