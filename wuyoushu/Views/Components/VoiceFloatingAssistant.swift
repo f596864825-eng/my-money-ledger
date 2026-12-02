@@ -563,13 +563,19 @@ struct VoiceFloatingAssistant: View {
             Haptics.success()
             isSaving = false
             self.draft = nil
-            showToast("已记下 \(amountText(draft))")
+            showToast(toastText(for: draft))
             collapse()
         case .failure(let failure):
             Haptics.warning()
             isSaving = false
             saveError = failure.message
         }
+    }
+
+    private func toastText(for draft: VoiceBillDraft) -> String {
+        let amount = draft.amount ?? 0
+        let direction = draft.isIncome ? "收入" : "支出"
+        return String(format: "已记下 %@ ¥%.2f", direction, amount)
     }
 
     private func showToast(_ text: String) {
