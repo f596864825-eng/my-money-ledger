@@ -86,7 +86,7 @@ struct MainTabView: View {
                 .userActivity("com.assetlife.openHome") { activity in
                     activity.isEligibleForSearch = false
                     activity.isEligibleForPrediction = false
-                    activity.title = "打开小西记账主页"
+                    activity.title = "打开金库主页"
                 }
 
             StatisticsHomeView()

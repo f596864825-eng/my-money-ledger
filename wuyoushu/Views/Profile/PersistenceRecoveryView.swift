@@ -31,7 +31,7 @@ struct PersistentStoreRecoveryDocument: FileDocument {
         )
         fileContents["manifest.json"] = manifestData
         self.fileContents = fileContents
-        preferredFilename = "小西记账存储恢复包.xijzrecovery"
+        preferredFilename = "金库存储恢复包.xijzrecovery"
     }
 
     init(configuration: ReadConfiguration) throws {
@@ -39,7 +39,7 @@ struct PersistentStoreRecoveryDocument: FileDocument {
             throw CocoaError(.fileReadCorruptFile)
         }
         fileContents = wrappers.compactMapValues(\.regularFileContents)
-        preferredFilename = configuration.file.preferredFilename ?? "小西记账存储恢复包.xijzrecovery"
+        preferredFilename = configuration.file.preferredFilename ?? "金库存储恢复包.xijzrecovery"
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
@@ -102,7 +102,7 @@ struct PersistenceRecoveryView: View {
             isPresented: $isExporting,
             document: recoveryDocument,
             contentType: .package,
-            defaultFilename: "小西记账存储恢复包"
+            defaultFilename: "金库存储恢复包"
         ) { result in
             if case .failure(let error) = result {
                 recoveryMessage = error.localizedDescription

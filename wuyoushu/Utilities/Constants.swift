@@ -258,6 +258,6 @@ enum L10n {
     }
 
     static var appDisplayName: String {
-        tr("小西记账")
+        tr("金库")
     }
 }

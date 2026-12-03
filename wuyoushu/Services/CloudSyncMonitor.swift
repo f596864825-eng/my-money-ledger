@@ -21,7 +21,7 @@ struct CloudSyncState {
             let message: String
             if outer.domain == CKErrorDomain, let code = CKError.Code(rawValue: outer.code) {
                 switch code {
-                case .notAuthenticated: message = "请在系统设置中登录 iCloud，并允许小西记账使用 iCloud。"
+                case .notAuthenticated: message = "请在系统设置中登录 iCloud，并允许金库使用 iCloud。"
                 case .networkUnavailable, .networkFailure: message = "网络暂不可用，联网后系统会重试同步。"
                 case .quotaExceeded: message = "iCloud 空间不足，请释放空间后重试。"
                 case .serviceUnavailable, .requestRateLimited, .zoneBusy:

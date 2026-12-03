@@ -577,7 +577,7 @@ struct AssetLifeApp: App {
             activity.userInfo = userInfo
             activity.isEligibleForSearch = true
             activity.isEligibleForPrediction = true
-            activity.keywords = [title, "小西记账", "记账", "快捷指令"]
+            activity.keywords = [title, "金库", "记账", "快捷指令"]
             activity.persistentIdentifier = NSUserActivityPersistentIdentifier(type)
             activity.becomeCurrent()
             activity.resignCurrent()

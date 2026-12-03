@@ -81,7 +81,7 @@ struct LocalBackupView: View {
             isPresented: $isExporting,
             document: document,
             contentType: .json,
-            defaultFilename: "小西记账完整备份-\(Date().formatted(as: "yyyyMMdd-HHmmss"))"
+            defaultFilename: "金库完整备份-\(Date().formatted(as: "yyyyMMdd-HHmmss"))"
         ) { result in
             switch result {
             case .success:

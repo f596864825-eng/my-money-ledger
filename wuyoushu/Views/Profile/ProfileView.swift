@@ -369,7 +369,7 @@ struct ProfileView: View {
                         Text("打开快捷指令 App")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
-                        Text("点击后自动跳转并导入「小西记账」快捷指令")
+                        Text("点击后自动跳转并导入「金库」快捷指令")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

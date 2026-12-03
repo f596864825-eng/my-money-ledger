@@ -24,7 +24,7 @@ struct ShortcutTutorialView: View {
                     isExpanded: $expandAssistiveTouch,
                     steps: [
                         "在手机【设置】中点击【辅助功能】→【触控】→【辅助触控】并开启。",
-                        "在【自定操作】里将「单点/轻点两下/长按」任一动作设置为「小西记账-自动记账」。",
+                        "在【自定操作】里将「单点/轻点两下/长按」任一动作设置为「金库-自动记账」。",
                         "完成设置后，账单支付成功后通过该触发方式即可自动记账。"
                     ],
                     videoURL: Constants.ShortcutsTutorial.methodOneVideoURL
@@ -35,7 +35,7 @@ struct ShortcutTutorialView: View {
                     isExpanded: $expandBackTap,
                     steps: [
                         "在手机【设置】中点击【辅助功能】→【触控】，滑动到底部找到【轻点背面】。",
-                        "进入【轻点背面】后，选择【轻点两下/轻点三下】并绑定「小西记账-自动记账」。",
+                        "进入【轻点背面】后，选择【轻点两下/轻点三下】并绑定「金库-自动记账」。",
                         "设置完成后，支付成功后轻点背部即可自动记账。"
                     ],
                     videoURL: Constants.ShortcutsTutorial.methodTwoVideoURL
@@ -66,7 +66,7 @@ struct ShortcutTutorialView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Color.warmCoral)
                     .padding(.top, 3)
-                Text("第一步 添加「小西记账-自动记账」快捷指令")
+                Text("第一步 添加「金库-自动记账」快捷指令")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.primary)
             }
@@ -191,7 +191,7 @@ struct ShortcutTutorialView: View {
 
             faqItem(
                 question: "自动记账是什么？",
-                answer: "通过快捷指令在支付成功后快速抓取订单信息并回到小西记账完成自动填充，你只需确认一次即可保存。"
+                answer: "通过快捷指令在支付成功后快速抓取订单信息并回到金库完成自动填充，你只需确认一次即可保存。"
             )
             faqItem(
                 question: "自动记账是否安全？",
@@ -259,7 +259,7 @@ struct ShortcutTutorialManualView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("小西记账自动记账使用手册")
+                Text("金库自动记账使用手册")
                     .font(.system(size: 18, weight: .bold))
 
                 manualSection(
@@ -281,7 +281,7 @@ struct ShortcutTutorialManualView: View {
                 manualSection(
                     title: "三、完成自动记账",
                     rows: [
-                        "触发后自动返回小西记账并填充金额、分类、备注。",
+                        "触发后自动返回金库并填充金额、分类、备注。",
                         "你可以继续修改分类、日期、预算开关后再保存。"
                     ]
                 )
