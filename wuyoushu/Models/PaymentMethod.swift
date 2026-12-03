@@ -152,6 +152,18 @@ struct PaymentMethod: Hashable {
         }
     }
 
+    /// 月度统计里分组行的标题。
+    /// 信用卡 / 储蓄卡是「跨平台合并」的一组，标题不能再带「微信·」——
+    /// 否则同一张卡这个月微信付过、支付宝付过，标题就会随记录先后变成「微信·」或「支付宝·」，看起来像算错了。
+    func groupTitle(cardName: String? = nil) -> String {
+        switch tool {
+        case .credit, .debit:
+            return toolTitle(cardName: cardName)
+        default:
+            return title(cardName: cardName)
+        }
+    }
+
     /// 自动去卡片列表里找这张卡的名字（找不到就显示「信用卡(1234)」）
     func resolvedTitle() -> String {
         title(cardName: matchedCard()?.name)
@@ -302,17 +314,17 @@ enum PaymentMethodParser {
             }
         }
 
-        // 没有「支付方式」标题，就从全文里找最具体的那个词
+        // 没有「支付方式」标题，就找「只写了付款方式」的那一行。
+        // 这里必须收紧：商户名里也可能出现「信用卡」三个字（比如「信用卡还款」），
+        // 不能因为这样就把整页都标成信用卡。
         for line in lines {
             let last4 = extractLast4(from: line)
-            guard line.contains("花呗")
-                    || line.contains("信用卡")
-                    || line.contains("贷记卡")
-                    || line.contains("零钱")
-                    || line.contains("余额宝")
-                    || (last4 != nil && (line.contains("储蓄卡") || line.contains("借记卡") || line.contains("银行"))) else {
-                continue
-            }
+            let isPaymentWord = line.contains("花呗") || line.contains("零钱") || line.contains("余额宝")
+            let isCardLine = last4 != nil && (
+                line.contains("信用卡") || line.contains("贷记卡")
+                || line.contains("储蓄卡") || line.contains("借记卡") || line.contains("银行")
+            )
+            guard isPaymentWord || isCardLine else { continue }
             if let parsed = parseField(withPlatformHint(line, platformHint)) {
                 return parsed
             }
@@ -424,7 +436,7 @@ enum PaymentMethodAggregator {
         for entry in entries where entry.amount > 0 {
             let method = PaymentMethod.fromStorage(entry.fundAccountKey)
             let key = method?.groupKey ?? "unset"
-            let title = method.map { $0.title(cardName: $0.last4.flatMap { cardNames[$0] }) } ?? "未记录付款方式"
+            let title = method.map { $0.groupTitle(cardName: $0.last4.flatMap { cardNames[$0] }) } ?? "未记录付款方式"
             let emoji = method?.emoji ?? "❓"
 
             var row = map[key] ?? PaymentMethodAggregate(

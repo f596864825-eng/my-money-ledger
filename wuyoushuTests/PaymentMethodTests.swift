@@ -286,4 +286,59 @@ final class PaymentMethodTests: XCTestCase {
         XCTAssertEqual(rows.first?.title, "信用卡")
         XCTAssertEqual(rows.first?.amount ?? 0, 30, accuracy: 0.001)
     }
+
+    /// OCR 漏掉「支付方式」标题时，带尾号的卡名要能认出来，
+    /// 但括号里的 1234 绝不能被当成金额。
+    func test_card_line_without_label_is_detected_but_not_amount() {
+        let text = """
+        星巴克
+        -35.00
+        2026年12月1日 12:33:12
+        招商银行信用卡(1234)
+        """
+        XCTAssertEqual(PaymentMethodParser.parseEvidence(in: text)?.storageKey, "bank|credit|1234")
+
+        guard let table = BillTextParser.parse(text) else { return XCTFail("解析失败") }
+        XCTAssertEqual(table.rows.count, 1)
+        XCTAssertEqual(table.rows.first?[2], "35.00")
+        XCTAssertEqual(table.rows.first?[5], "信用卡(1234)")
+    }
+
+    /// 商户名叫「信用卡还款」时，不能把整笔标成信用卡付的
+    func test_merchant_named_credit_repayment_does_not_hijack() {
+        let text = """
+        信用卡还款
+        -500.00
+        2026年12月2日 10:00:00
+        """
+        XCTAssertNil(PaymentMethodParser.parseEvidence(in: text))
+        XCTAssertEqual(BillTextParser.detectFundAccountName(in: "信用卡还款"), "")
+
+        guard let table = BillTextParser.parse(text) else { return XCTFail("解析失败") }
+        XCTAssertTrue(table.rows.first?[5].isEmpty ?? false)
+    }
+
+    /// 只写「信用卡」而没有尾号，也不该硬认成某张卡
+    func test_credit_card_without_last4_is_not_guessed_per_line() {
+        XCTAssertEqual(BillTextParser.detectFundAccountName(in: "招商银行信用卡"), "")
+        XCTAssertEqual(BillTextParser.detectFundAccountName(in: "招行信用卡(1234)"), "信用卡(1234)")
+    }
+
+    /// 同一张卡既有微信付、又有支付宝付时，标题不能带平台前缀，
+    /// 也不能因为记录顺序不同就变样（这是测试抓出来的真 bug）。
+    func test_credit_group_title_is_stable_regardless_of_order() {
+        let names = ["1234": "招行信用卡"]
+        let first = PaymentMethodAggregator.aggregate([
+            .init(amount: 10, fundAccountKey: "alipay|credit|1234"),
+            .init(amount: 20, fundAccountKey: "wechat|credit|1234")
+        ], cardNames: names)
+        let second = PaymentMethodAggregator.aggregate([
+            .init(amount: 20, fundAccountKey: "wechat|credit|1234"),
+            .init(amount: 10, fundAccountKey: "alipay|credit|1234")
+        ], cardNames: names)
+
+        XCTAssertEqual(first.first?.title, "招行信用卡(1234)")
+        XCTAssertEqual(second.first?.title, "招行信用卡(1234)")
+        XCTAssertEqual(first.first?.amount ?? 0, 30, accuracy: 0.001)
+    }
 }

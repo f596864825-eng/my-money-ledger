@@ -276,6 +276,9 @@ enum BillTextParser {
             let accountInLine = Self.detectFundAccountName(in: line)
             if !accountInLine.isEmpty { seenAccounts.insert(accountInLine) }
 
+            // 「招商银行信用卡(1234)」这种只有卡名的行，不能让它括号里的 1234 变成金额
+            if Self.isPaymentOnlyLine(line) { continue }
+
             let date = Self.extractDate(line)
             var rest = line
             if let date {
@@ -392,6 +395,13 @@ enum BillTextParser {
         "交易详情", "收款方", "付款方", "商品", "商品说明", "转账说明"
     ]
 
+    /// 整行只写了一个付款方式（带尾号的卡），没有真实金额
+    private static func isPaymentOnlyLine(_ line: String) -> Bool {
+        guard let method = PaymentMethodParser.parseField(line), method.last4 != nil else { return false }
+        let withoutCard = line.replacingOccurrences(of: "\\d{4}", with: "", options: .regularExpression)
+        return extractAmount(withoutCard) == nil
+    }
+
     private static func isBareDetailLabel(_ line: String) -> Bool {
         let trimmed = line
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -452,7 +462,16 @@ enum BillTextParser {
     /// 从一行文字里判断这笔是用什么付的，返回可直接显示的写法（如「微信·招行信用卡(1234)」）
     static func detectFundAccountName(in text: String) -> String {
         guard strongFundWords.contains(where: { text.contains($0) }) else { return "" }
-        return PaymentMethodParser.parseField(text)?.title() ?? ""
+        guard let method = PaymentMethodParser.parseField(text) else { return "" }
+        // 「信用卡」「储蓄卡」必须带尾号才算在说付款方式，
+        // 否则「信用卡还款」这种商户名 / 交易说明会被误当成付款方式。
+        switch method.tool {
+        case .credit, .debit:
+            guard method.last4 != nil else { return "" }
+        case .balance, .huabei, .cash:
+            break
+        }
+        return method.title()
     }
 
     private static let merchantNoise: [String] = {
