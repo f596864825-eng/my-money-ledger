@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CoreData
 
 /// 账单详情 / 编辑页 — 默认直编
@@ -19,6 +20,8 @@ struct BillDetailView: View {
     @State private var editDate: Date = Date()
     @State private var editIsIncome: Bool = false
     @State private var editCategoryKey: String = ""
+    @State private var editSubcategoryKey: String?
+    @State private var showCategoryPicker = false
     @State private var editFundAccountKey: String = ""
     @State private var editNotInBudget: Bool = false
     @State private var editBillSource: String = ""
@@ -35,6 +38,14 @@ struct BillDetailView: View {
     private var parsedAmountForCost: Double? {
         let cleaned = editAmount.replacingOccurrences(of: ",", with: "")
         return Double(cleaned)
+    }
+
+    /// 按当前金额文字量出来的宽度，留 28pt 给光标和两边余量。
+    private var amountFieldWidth: CGFloat {
+        let sample = editAmount.isEmpty ? "0.00" : editAmount
+        let font = UIFont.monospacedDigitSystemFont(ofSize: 36, weight: .bold)
+        let width = (sample as NSString).size(withAttributes: [.font: font]).width
+        return max(width + 28, 96)
     }
 
     private var categoryEmoji: String {
@@ -134,10 +145,13 @@ struct BillDetailView: View {
 
     private var headerCard: some View {
         VStack(spacing: 12) {
-            Text(categoryEmoji)
-                .font(.system(size: 44))
+            CategoryIconView(key: editCategoryKey, emoji: categoryEmoji, size: 34)
+                .frame(height: 44)
 
-            HStack(spacing: 4) {
+            // 金额框必须按文字实际宽度收窄。
+            // 之前给的是「占满剩余空间 + 文字居中」，TextField 一撑开就把「¥」顶到卡片最左边，
+            // 数字在剩下的空间里居中 —— 截图里 ¥ 和 18.48 隔了半个屏幕，就是这么来的。
+            HStack(spacing: 2) {
                 Text("¥")
                     .font(.system(size: 26, weight: .semibold, design: .rounded))
                     .foregroundStyle(.secondary)
@@ -146,8 +160,10 @@ struct BillDetailView: View {
                     .multilineTextAlignment(.center)
                     .keyboardType(.decimalPad)
                     .monospacedDigit()
+                    .frame(width: amountFieldWidth)
             }
             .foregroundStyle(editIsIncome ? Color.profitGreen : .primary)
+            .animation(.easeOut(duration: 0.12), value: amountFieldWidth)
 
             if !editIsIncome, monthlyIncome > 0, let amount = parsedAmountForCost, amount > 0 {
                 opportunityLine(amount: amount)
@@ -294,36 +310,58 @@ struct BillDetailView: View {
         }
     }
 
+    /// 类目行：系统 menu 风格的 Picker 只渲染纯文字，图标一个都显示不出来，
+    /// 所以改成「一行文字 + 点开一整页图标网格」，顺带能把二级分类一起选掉。
     private var categoryPickerRow: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.warmTeal.opacity(0.12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.warmTeal.opacity(0.2), lineWidth: 0.6)
-                    )
-                CategoryIconView(key: editCategoryKey, emoji: categoryEmoji, size: 15)
-            }
-            .frame(width: 28, height: 28)
-
-            Text("类目")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Picker("类目", selection: $editCategoryKey) {
-                ForEach(editableCategories, id: \.key) { category in
-                    CategoryLabel.text(key: category.key, emoji: category.emoji, name: category.localizedName)
-                        .tag(category.key)
+        Button {
+            showCategoryPicker = true
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.warmTeal.opacity(0.12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(Color.warmTeal.opacity(0.2), lineWidth: 0.6)
+                        )
+                    CategoryIconView(key: editCategoryKey, emoji: categoryEmoji, size: 15)
                 }
+                .frame(width: 28, height: 28)
+
+                Text("类目")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+
+                Text(categoryDisplayText)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.textTertiary)
             }
-            .pickerStyle(.menu)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .buttonStyle(.plain)
         .overlay(alignment: .bottom) {
             Divider().padding(.leading, 56)
         }
+    }
+
+    /// 「餐饮」或「餐饮 · 午餐」，二级没选就只显示一级。
+    private var categoryDisplayText: String {
+        guard let category = BookkeepingCategory.find(key: editCategoryKey) else { return "未设置" }
+        guard let subKey = editSubcategoryKey,
+              let sub = BookkeepingCategory.findSubcategory(key: subKey) else {
+            return category.localizedName
+        }
+        return category.localizedName + " · " + sub.localizedName
     }
 
     /// 付款方式这一行不能用系统 menu 风格 Picker。
@@ -371,6 +409,13 @@ struct BillDetailView: View {
         }
         .sheet(isPresented: $showFundAccountPicker) {
             PaymentMethodPickerSheet(selectedKey: fundAccountSelectionBinding)
+        }
+        .sheet(isPresented: $showCategoryPicker) {
+            CategoryPickerSheet(
+                categoryKey: $editCategoryKey,
+                subcategoryKey: $editSubcategoryKey,
+                isIncome: editIsIncome
+            )
         }
     }
 
@@ -487,6 +532,7 @@ struct BillDetailView: View {
             editDate = fetched.date
             editIsIncome = fetched.isIncome
             editCategoryKey = fetched.categoryKey
+            editSubcategoryKey = fetched.subcategoryKey
             editFundAccountKey = fetched.fundAccountKey ?? ""
             editNotInBudget = fetched.notInBudget
             editBillSource = fetched.billSource ?? ""
@@ -505,6 +551,7 @@ struct BillDetailView: View {
         editIsIncome = income
         if !editableCategories.contains(where: { $0.key == editCategoryKey }) {
             editCategoryKey = editableCategories.first?.key ?? ""
+            editSubcategoryKey = nil
         }
     }
 
@@ -519,6 +566,7 @@ struct BillDetailView: View {
         transaction.date = editDate
         transaction.isIncome = editIsIncome
         transaction.categoryKey = editCategoryKey
+        transaction.subcategoryKey = editSubcategoryKey
         transaction.fundAccountKey = editFundAccountKey.isEmpty ? nil : editFundAccountKey
         transaction.notInBudget = editNotInBudget
         transaction.billSource = editBillSource.isEmpty ? nil : editBillSource

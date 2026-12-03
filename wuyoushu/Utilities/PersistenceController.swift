@@ -154,6 +154,11 @@ final class PersistenceController: ObservableObject {
         loadFailure = loaded.error?.localizedDescription
         configureViewContext(container)
         cloudSync.configure(requested: requested, enabled: loaded.cloudSyncEnabled, storeError: loaded.cloudError)
+
+        if loadFailure == nil, !inMemory {
+            // 内置分类补了「居家生活」之后，用户自己建的同名分类要并进去，只跑一次
+            CategoryMigration.mergeDuplicateCustomCategories(context: container.viewContext)
+        }
     }
 
     var isStoreReady: Bool { loadFailure == nil }
@@ -186,6 +191,9 @@ final class PersistenceController: ObservableObject {
         loadFailure = loaded.error?.localizedDescription
         configureViewContext(container)
         cloudSync.configure(requested: requested, enabled: loaded.cloudSyncEnabled, storeError: loaded.cloudError)
+        if loadFailure == nil {
+            CategoryMigration.mergeDuplicateCustomCategories(context: container.viewContext)
+        }
         if loadFailure == nil && PreferenceSyncCoordinator.shared.isConfigured {
             PreferenceSyncCoordinator.shared.start(container: container)
         }

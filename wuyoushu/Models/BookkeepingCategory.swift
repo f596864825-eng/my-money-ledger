@@ -42,11 +42,15 @@ struct BookkeepingCategory: Identifiable, Hashable {
                 BookkeepingSubcategory(key: "breakfast", name: "早餐", emoji: "🥐"),
                 BookkeepingSubcategory(key: "lunch", name: "午餐", emoji: "🍱"),
                 BookkeepingSubcategory(key: "dinner", name: "晚餐", emoji: "🍲"),
-                BookkeepingSubcategory(key: "snack", name: "零食", emoji: "🍫"),
-                BookkeepingSubcategory(key: "drink", name: "饮品", emoji: "🧋"),
-                BookkeepingSubcategory(key: "takeout", name: "外卖", emoji: "🛵"),
                 BookkeepingSubcategory(key: "midnight", name: "夜宵", emoji: "🍜"),
-                BookkeepingSubcategory(key: "gathering", name: "聚餐", emoji: "🎉")
+                BookkeepingSubcategory(key: "takeout", name: "外卖", emoji: "🛵"),
+                BookkeepingSubcategory(key: "snack", name: "零食", emoji: "🍫"),
+                BookkeepingSubcategory(key: "fruit", name: "水果", emoji: "🍎"),
+                BookkeepingSubcategory(key: "drink", name: "饮品", emoji: "🧋"),
+                BookkeepingSubcategory(key: "coffee", name: "咖啡", emoji: "☕️"),
+                BookkeepingSubcategory(key: "grocery", name: "买菜", emoji: "🥬"),
+                BookkeepingSubcategory(key: "gathering", name: "聚餐", emoji: "🎉"),
+                BookkeepingSubcategory(key: "tobacco", name: "烟酒", emoji: "🚬")
             ]
         ),
         BookkeepingCategory(
@@ -54,22 +58,32 @@ struct BookkeepingCategory: Identifiable, Hashable {
             subcategories: [
                 BookkeepingSubcategory(key: "bus", name: "公交", emoji: "🚌"),
                 BookkeepingSubcategory(key: "metro", name: "地铁", emoji: "🚇"),
-                BookkeepingSubcategory(key: "taxi", name: "出租车", emoji: "🚕"),
-                BookkeepingSubcategory(key: "bicycle", name: "共享单车", emoji: "🚲"),
-                BookkeepingSubcategory(key: "gas", name: "加油", emoji: "⛽"),
+                BookkeepingSubcategory(key: "taxi", name: "打车", emoji: "🚕"),
+                BookkeepingSubcategory(key: "bicycle", name: "单车", emoji: "🚲"),
+                BookkeepingSubcategory(key: "gas", name: "加油", emoji: "⛽️"),
                 BookkeepingSubcategory(key: "parking", name: "停车", emoji: "🅿️"),
-                BookkeepingSubcategory(key: "train", name: "高铁", emoji: "🚄"),
-                BookkeepingSubcategory(key: "flight", name: "飞机", emoji: "✈️")
+                BookkeepingSubcategory(key: "toll", name: "过路费", emoji: "🛣️"),
+                BookkeepingSubcategory(key: "wash", name: "洗车", emoji: "🧽"),
+                BookkeepingSubcategory(key: "maintain", name: "保养", emoji: "🔧"),
+                BookkeepingSubcategory(key: "train", name: "火车", emoji: "🚄"),
+                BookkeepingSubcategory(key: "flight", name: "飞机", emoji: "✈️"),
+                BookkeepingSubcategory(key: "ship", name: "轮船", emoji: "🚢")
             ]
         ),
         BookkeepingCategory(
             key: "shopping", name: "购物", emoji: "🛍️", colorHex: "FCE4EC",
             subcategories: [
                 BookkeepingSubcategory(key: "clothes", name: "衣服", emoji: "👕"),
-                BookkeepingSubcategory(key: "shoes", name: "鞋子", emoji: "👟"),
+                BookkeepingSubcategory(key: "shoes", name: "鞋帽", emoji: "👟"),
                 BookkeepingSubcategory(key: "bag", name: "包包", emoji: "👜"),
-                BookkeepingSubcategory(key: "daily", name: "日用品", emoji: "🧴"),
+                BookkeepingSubcategory(key: "cosmetics", name: "美妆护肤", emoji: "💄"),
+                BookkeepingSubcategory(key: "jewelry", name: "首饰", emoji: "💍"),
                 BookkeepingSubcategory(key: "digital", name: "数码", emoji: "📱"),
+                BookkeepingSubcategory(key: "appliance", name: "家电", emoji: "🔌"),
+                BookkeepingSubcategory(key: "furniture", name: "家具", emoji: "🛋️"),
+                BookkeepingSubcategory(key: "daily", name: "日用品", emoji: "🧴"),
+                BookkeepingSubcategory(key: "baby", name: "母婴", emoji: "🍼"),
+                BookkeepingSubcategory(key: "shop_books", name: "图书", emoji: "📖"),
                 BookkeepingSubcategory(key: "home", name: "家居", emoji: "🏠")
             ]
         ),
@@ -78,18 +92,25 @@ struct BookkeepingCategory: Identifiable, Hashable {
             subcategories: [
                 BookkeepingSubcategory(key: "movie", name: "电影", emoji: "🎬"),
                 BookkeepingSubcategory(key: "game", name: "游戏", emoji: "🎮"),
-                BookkeepingSubcategory(key: "music", name: "音乐", emoji: "🎵"),
                 BookkeepingSubcategory(key: "ktv", name: "KTV", emoji: "🎤"),
-                BookkeepingSubcategory(key: "sport", name: "运动", emoji: "⚽"),
-                BookkeepingSubcategory(key: "travel", name: "旅行", emoji: "✈️")
+                BookkeepingSubcategory(key: "music", name: "音乐", emoji: "🎵"),
+                BookkeepingSubcategory(key: "sport", name: "运动", emoji: "⚽️"),
+                BookkeepingSubcategory(key: "travel", name: "旅行", emoji: "🏖️"),
+                BookkeepingSubcategory(key: "show", name: "演出", emoji: "🎭"),
+                BookkeepingSubcategory(key: "bar", name: "酒吧", emoji: "🍻"),
+                BookkeepingSubcategory(key: "membership", name: "会员订阅", emoji: "📺"),
+                BookkeepingSubcategory(key: "toy", name: "玩具", emoji: "🧸")
             ]
         ),
         BookkeepingCategory(
             key: "housing", name: "居住", emoji: "🏠", colorHex: "E8F5E9",
             subcategories: [
-                BookkeepingSubcategory(key: "rent", name: "房租", emoji: "🏠"),
-                BookkeepingSubcategory(key: "utility", name: "水电", emoji: "💧"),
+                BookkeepingSubcategory(key: "rent", name: "房租", emoji: "🔑"),
+                BookkeepingSubcategory(key: "mortgage", name: "房贷", emoji: "🏦"),
                 BookkeepingSubcategory(key: "property", name: "物业", emoji: "🏢"),
+                BookkeepingSubcategory(key: "utility", name: "水电", emoji: "💡"),
+                BookkeepingSubcategory(key: "gasbill", name: "燃气费", emoji: "🔥"),
+                BookkeepingSubcategory(key: "heating", name: "取暖费", emoji: "♨️"),
                 BookkeepingSubcategory(key: "internet", name: "网费", emoji: "📶"),
                 BookkeepingSubcategory(key: "repair", name: "维修", emoji: "🔧")
             ]
@@ -99,18 +120,23 @@ struct BookkeepingCategory: Identifiable, Hashable {
             subcategories: [
                 BookkeepingSubcategory(key: "clinic", name: "门诊", emoji: "🏥"),
                 BookkeepingSubcategory(key: "medicine", name: "药品", emoji: "💊"),
+                BookkeepingSubcategory(key: "hospital", name: "住院", emoji: "🛏️"),
                 BookkeepingSubcategory(key: "checkup", name: "体检", emoji: "🩺"),
-                BookkeepingSubcategory(key: "health", name: "保健", emoji: "💪"),
-                BookkeepingSubcategory(key: "dental", name: "牙科", emoji: "🦷")
+                BookkeepingSubcategory(key: "dental", name: "牙科", emoji: "🦷"),
+                BookkeepingSubcategory(key: "eye", name: "眼科", emoji: "👁️"),
+                BookkeepingSubcategory(key: "health", name: "保健品", emoji: "💪")
             ]
         ),
         BookkeepingCategory(
             key: "education", name: "教育", emoji: "📚", colorHex: "E0F2F1",
             subcategories: [
-                BookkeepingSubcategory(key: "books", name: "书籍", emoji: "📚"),
-                BookkeepingSubcategory(key: "course", name: "课程", emoji: "🎓"),
+                BookkeepingSubcategory(key: "tuition", name: "学费", emoji: "🎓"),
+                BookkeepingSubcategory(key: "course", name: "课程", emoji: "📘"),
                 BookkeepingSubcategory(key: "training", name: "培训", emoji: "📝"),
-                BookkeepingSubcategory(key: "exam", name: "考试", emoji: "📋")
+                BookkeepingSubcategory(key: "books", name: "书籍", emoji: "📚"),
+                BookkeepingSubcategory(key: "stationery", name: "文具", emoji: "✏️"),
+                BookkeepingSubcategory(key: "exam", name: "考试", emoji: "📋"),
+                BookkeepingSubcategory(key: "online", name: "网课", emoji: "💻")
             ]
         ),
         BookkeepingCategory(
@@ -119,7 +145,9 @@ struct BookkeepingCategory: Identifiable, Hashable {
                 BookkeepingSubcategory(key: "redpacket", name: "红包", emoji: "🧧"),
                 BookkeepingSubcategory(key: "gift", name: "礼物", emoji: "🎁"),
                 BookkeepingSubcategory(key: "treat", name: "请客", emoji: "🍽️"),
-                BookkeepingSubcategory(key: "wedding", name: "婚礼", emoji: "💒")
+                BookkeepingSubcategory(key: "wedding", name: "婚礼", emoji: "💒"),
+                BookkeepingSubcategory(key: "elders", name: "孝敬长辈", emoji: "👴"),
+                BookkeepingSubcategory(key: "charity", name: "慈善", emoji: "❤️")
             ]
         ),
         BookkeepingCategory(
@@ -128,7 +156,9 @@ struct BookkeepingCategory: Identifiable, Hashable {
                 BookkeepingSubcategory(key: "wechat", name: "微信", emoji: "💸"),
                 BookkeepingSubcategory(key: "alipay", name: "支付宝", emoji: "💰"),
                 BookkeepingSubcategory(key: "bank", name: "银行", emoji: "🏦"),
-                BookkeepingSubcategory(key: "cash", name: "现金", emoji: "💵")
+                BookkeepingSubcategory(key: "cash", name: "现金", emoji: "💵"),
+                BookkeepingSubcategory(key: "repay", name: "还信用卡", emoji: "💳"),
+                BookkeepingSubcategory(key: "fee", name: "手续费", emoji: "🧾")
             ]
         ),
         BookkeepingCategory(
@@ -136,9 +166,22 @@ struct BookkeepingCategory: Identifiable, Hashable {
             subcategories: [
                 BookkeepingSubcategory(key: "misc", name: "杂费", emoji: "📦"),
                 BookkeepingSubcategory(key: "lost", name: "丢失", emoji: "💸"),
-                BookkeepingSubcategory(key: "fine", name: "罚款", emoji: "⚠️")
+                BookkeepingSubcategory(key: "fine", name: "罚款", emoji: "⚠️"),
+                BookkeepingSubcategory(key: "accident", name: "意外", emoji: "🩹")
             ]
-        )
+        ),
+        BookkeepingCategory(
+            key: "homelife", name: "居家生活", emoji: "🏡", colorHex: "F1F8E9",
+            subcategories: [
+                BookkeepingSubcategory(key: "housekeeping", name: "家政", emoji: "🧹"),
+                BookkeepingSubcategory(key: "cleaning", name: "保洁", emoji: "🧼"),
+                BookkeepingSubcategory(key: "express", name: "快递", emoji: "📦"),
+                BookkeepingSubcategory(key: "phonebill", name: "话费", emoji: "📱"),
+                BookkeepingSubcategory(key: "pet", name: "宠物", emoji: "🐾"),
+                BookkeepingSubcategory(key: "consumable", name: "日用耗材", emoji: "🧻"),
+                BookkeepingSubcategory(key: "flower", name: "绿植鲜花", emoji: "🌿")
+            ]
+        ),
     ]
 
     // MARK: - Income Categories

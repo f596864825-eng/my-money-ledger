@@ -137,7 +137,7 @@ final class BookkeepingModelTests: XCTestCase {
     // MARK: - BookkeepingCategory Tests
 
     func test_expenseCategories_count() {
-        XCTAssertEqual(BookkeepingCategory.expenseCategories.count, 10)
+        XCTAssertEqual(BookkeepingCategory.expenseCategories.count, 11)
     }
 
     func test_incomeCategories_count() {

@@ -21,7 +21,7 @@ enum CategoryGuesser {
     static let expenseKeys: Set<String> = [
         "dining", "transport", "shopping", "entertainment",
         "housing", "medical", "education", "social",
-        "transfer", "other"
+        "transfer", "homelife", "other"
     ]
 
     static let incomeKeys: Set<String> = [
@@ -280,9 +280,8 @@ enum CategoryGuesser {
             ("水费", "housing"), ("电费", "housing"), ("燃气", "housing"),
             ("煤气", "housing"), ("水电", "housing"),
             ("国家电网", "housing"), ("供电", "housing"), ("供水", "housing"),
-            ("宽带", "housing"), ("网费", "housing"), ("话费", "housing"),
-            ("中国移动", "housing"), ("中国联通", "housing"), ("中国电信", "housing"),
-            ("维修", "housing"), ("保洁", "housing"), ("家政", "housing"),
+            ("宽带", "housing"), ("网费", "housing"),
+            ("维修", "housing"),
 
             // 医疗
             ("医院", "medical"), ("门诊", "medical"), ("挂号", "medical"),
@@ -297,6 +296,14 @@ enum CategoryGuesser {
             ("书籍", "education"), ("文具", "education"), ("考试", "education"),
             ("报名", "education"), ("驾校", "education"), ("学校", "education"),
             ("幼儿园", "education"), ("教育", "education"),
+
+            // 居家生活
+            ("话费", "homelife"), ("中国移动", "homelife"), ("中国联通", "homelife"),
+            ("中国电信", "homelife"), ("充值话费", "homelife"),
+            ("家政", "homelife"), ("保洁", "homelife"), ("上门服务", "homelife"),
+            ("快递", "homelife"), ("顺丰", "homelife"), ("菜鸟", "homelife"), ("京东物流", "homelife"),
+            ("宠物", "homelife"), ("猫粮", "homelife"), ("狗粮", "homelife"), ("宠物医院", "homelife"),
+            ("绿植", "homelife"), ("花卉", "homelife"),
 
             // 人情
             ("红包", "social"), ("礼物", "social"), ("礼品", "social"),

@@ -8,6 +8,7 @@ struct BudgetManagementView: View {
 
     @State private var showAddBudgetSheet = false
     @State private var newCategoryKey = ""
+    @State private var showCategoryPicker = false
     @State private var newAmount = ""
     @State private var saveErrorMessage: String?
 
@@ -264,13 +265,28 @@ struct BudgetManagementView: View {
         NavigationView {
             Form {
                 Section(header: Text("选择分类")) {
-                    Picker("分类", selection: $newCategoryKey) {
-                        Text("请选择").tag("")
-                        ForEach(CategoryTree.categories(isIncome: false)) { cat in
-                            CategoryLabel.text(key: cat.key, emoji: cat.emoji, name: cat.localizedName)
-                                .tag(cat.key)
+                    Button {
+                        showCategoryPicker = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            if let category = BookkeepingCategory.find(key: newCategoryKey) {
+                                CategoryIconView(key: category.key, emoji: category.emoji, size: 15)
+                                Text(category.localizedName)
+                                    .foregroundStyle(Color.primary)
+                            } else {
+                                Image(systemName: "square.grid.2x2")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Color.textTertiary)
+                                Text("请选择")
+                                    .foregroundStyle(Color.textSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.textTertiary)
                         }
                     }
+                    .buttonStyle(.plain)
                 }
 
                 Section(header: Text("月度预算金额")) {
@@ -298,6 +314,13 @@ struct BudgetManagementView: View {
                 }
             }
             .persistenceSaveErrorAlert($saveErrorMessage)
+            .sheet(isPresented: $showCategoryPicker) {
+                CategoryPickerSheet(
+                    categoryKey: $newCategoryKey,
+                    subcategoryKey: .constant(nil),
+                    isIncome: false
+                )
+            }
         }
     }
 

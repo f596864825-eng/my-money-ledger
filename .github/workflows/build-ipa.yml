@@ -87,5 +87,7 @@ jobs:
             -only-testing:AssetLifeTests/SpendingDiagnosticsTests \
             -only-testing:AssetLifeTests/CategoryGuesserTests \
             -only-testing:AssetLifeTests/CategoryPreferencesTests \
+            -only-testing:AssetLifeTests/CategoryDataTests \
+            -only-testing:AssetLifeTests/BookkeepingModelTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
