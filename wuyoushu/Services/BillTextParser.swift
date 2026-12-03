@@ -209,6 +209,9 @@ enum BillTextParser {
         var pendingAge = 0
         /// 整张截图里出现过的付款方式
         var seenAccounts = Set<String>()
+        /// 详情页「支付方式」那一行读到的付款方式，最后补到没写账户的记录上
+        let pagePaymentLabel = PaymentMethodParser.parseEvidence(in: lines.joined(separator: "\n"))?.title()
+        var pendingPaymentValue = false
 
         func clearPending() {
             pendingDate = nil
@@ -240,6 +243,29 @@ enum BillTextParser {
             if line.contains("不计收支") || line.contains("中性交易") { continue }
             if line.contains("交易时间") && line.contains("金额") { continue }
             if line.contains("起始时间") || line.contains("导出时间") || line.contains("账单明细") { continue }
+
+            // 「支付方式 / 付款方式」标题行：值可能在下一行，绝不能当成商户名捡走
+            if PaymentMethodParser.isFieldLabel(line) {
+                pendingPaymentValue = true
+                continue
+            }
+            if let inlineValue = PaymentMethodParser.valueFrom_labeledLine(line),
+               let parsed = PaymentMethodParser.parseField(inlineValue) {
+                seenAccounts.insert(parsed.title())
+                pendingPaymentValue = false
+                continue
+            }
+            if pendingPaymentValue {
+                pendingPaymentValue = false
+                if let parsed = PaymentMethodParser.parseField(line) {
+                    seenAccounts.insert(parsed.title())
+                    continue
+                }
+            }
+
+            // 详情页里「当前状态」「转账时间」「转账单号」这类只有标题的行，
+            // 既不是商户名也不是金额，跳过；值在下一行，会被正常解析。
+            if Self.isBareDetailLabel(line) { continue }
 
             // 分组标题（今天 / 昨天 / 前天）：给后面不带日期的记录兜底
             if let groupDate = Self.groupHeaderDate(line) {
@@ -340,11 +366,13 @@ enum BillTextParser {
 
         guard !rows.isEmpty else { return nil }
 
-        // 整张账单只有一种付款方式时（微信截图通常只显示「零钱」），把漏掉的那些补上
-        if seenAccounts.count == 1, let only = seenAccounts.first {
+        // 详情页读到的付款方式优先；否则整张账单只有一种时也补齐。
+        // 一笔都没读到就留空，绝不去猜。
+        let fillLabel = pagePaymentLabel ?? (seenAccounts.count == 1 ? seenAccounts.first : nil)
+        if let fillLabel, !fillLabel.isEmpty {
             rows = rows.map { row in
                 var fixed = row
-                if fixed.count >= 6, fixed[5].isEmpty { fixed[5] = only }
+                if fixed.count >= 6, fixed[5].isEmpty { fixed[5] = fillLabel }
                 return fixed
             }
         }
@@ -355,6 +383,21 @@ enum BillTextParser {
             rows: rows,
             summary: "自由文本 · 共 \(rows.count) 条"
         )
+    }
+
+    /// 微信 / 支付宝「单笔详情页」里只有标题、值在下一行的字段
+    private static let bareDetailLabels: Set<String> = [
+        "当前状态", "交易状态", "转账时间", "交易时间", "创建时间", "付款时间", "支付时间",
+        "完成时间", "到账时间", "转账单号", "交易单号", "商户订单号", "订单号", "账单详情",
+        "交易详情", "收款方", "付款方", "商品", "商品说明", "转账说明"
+    ]
+
+    private static func isBareDetailLabel(_ line: String) -> Bool {
+        let trimmed = line
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "：", with: "")
+            .replacingOccurrences(of: ":", with: "")
+        return bareDetailLabels.contains(trimmed)
     }
 
     /// 汇总行（本月支出、共 5 笔）不能当成一笔账
@@ -400,12 +443,16 @@ enum BillTextParser {
         ("现金", ["现金"])
     ]
 
-    /// 从一行文字里判断这笔是用什么付的
+    /// 明确的付款方式词。只认这些，避免「招行银行」这类商户名被误当成付款方式。
+    private static let strongFundWords = [
+        "零钱通", "零钱", "花呗", "信用卡", "贷记卡", "储蓄卡", "借记卡",
+        "余额宝", "微信支付", "支付宝", "云闪付", "现金"
+    ]
+
+    /// 从一行文字里判断这笔是用什么付的，返回可直接显示的写法（如「微信·招行信用卡(1234)」）
     static func detectFundAccountName(in text: String) -> String {
-        for item in fundAccountKeywords where item.words.contains(where: { text.contains($0) }) {
-            return item.name
-        }
-        return ""
+        guard strongFundWords.contains(where: { text.contains($0) }) else { return "" }
+        return PaymentMethodParser.parseField(text)?.title() ?? ""
     }
 
     private static let merchantNoise: [String] = {
@@ -597,7 +644,7 @@ enum BillTextParser {
             "[¥￥]\\s*-?\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?",
             "-?\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?\\s*元",
             "-?\\d+\\.\\d{1,2}",
-            "-?\\d{1,7}"
+            "(?<![\\d.])-?\\d{1,7}(?![\\d.])"
         ]
 
         for (index, pattern) in patterns.enumerated() {

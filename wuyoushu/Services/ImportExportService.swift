@@ -675,17 +675,25 @@ final class ImportExportService: ObservableObject {
 
     nonisolated private func matchFundAccount(_ name: String?) -> String? {
         guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
-        let lowercased = raw.lowercased()
 
-        // 1. 完全一致
+        // 1. 已经是组合写法（wechat|credit|1234）：原样保留
+        if raw.contains("|"), let method = PaymentMethod.fromStorage(raw) {
+            return method.storageKey
+        }
+
+        // 2. 我们自己写进「账户」列的展示名，或账单里的「招商银行信用卡(1234)」「零钱」「花呗」
+        if let method = PaymentMethodParser.parseField(raw) {
+            return method.storageKey
+        }
+
+        // 3. 兜底：只写了平台名或口语叫法
+        let lowercased = raw.lowercased()
         if let exact = FundAccount.all.first(where: { $0.name.lowercased() == lowercased }) {
             return exact.key
         }
-        // 2. 账单里写的是账户名的扩展，如「微信支付」「招商银行信用卡」
         if let contained = FundAccount.all.first(where: { lowercased.contains($0.name.lowercased()) }) {
             return contained.key
         }
-        // 3. 常见叫法：零钱/零钱通 → 微信，余额宝 → 支付宝，银行卡 → 储蓄卡
         let aliases: [(key: String, words: [String])] = [
             ("wechat", ["零钱通", "零钱", "微信"]),
             ("huabei", ["花呗"]),

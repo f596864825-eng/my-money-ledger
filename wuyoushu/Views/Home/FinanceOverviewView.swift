@@ -17,6 +17,7 @@ struct FinanceOverviewView: View {
         case backup
         case history
         case whereabouts
+        case paymentMethods
         case detail(NSManagedObjectID)
 
         var id: String {
@@ -26,6 +27,7 @@ struct FinanceOverviewView: View {
             case .backup: return "backup"
             case .history: return "history"
             case .whereabouts: return "whereabouts"
+            case .paymentMethods: return "paymentMethods"
             case .detail(let objectID): return "detail-\(objectID.uriRepresentation().absoluteString)"
             }
         }
@@ -60,6 +62,7 @@ struct FinanceOverviewView: View {
                     cashAndDebtRow
                     recentSection
                     whereaboutsEntry
+                    paymentMethodsEntry
                     balanceSection
                     creditCardSection
                     cumulativeCard
@@ -108,6 +111,11 @@ struct FinanceOverviewView: View {
             case .whereabouts:
                 NavigationView {
                     WhereaboutsView()
+                }
+                .navigationViewStyle(.stack)
+            case .paymentMethods:
+                NavigationView {
+                    PaymentMethodStatsView()
                 }
                 .navigationViewStyle(.stack)
             case .detail(let objectID):
@@ -430,6 +438,43 @@ struct FinanceOverviewView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.textPrimary)
                     Text("哪部分是跑不掉的，哪部分是你自己花的")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.textTertiary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.textTertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .dsCard(radius: DS.Radius.group)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
+    /// 「本月付款方式」入口：每张卡 / 花呗 / 零钱各花了多少。
+    private var paymentMethodsEntry: some View {
+        Button {
+            Haptics.selection()
+            activeSheet = .paymentMethods
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "creditcard.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color.brandPrimary500))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("本月付款方式")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.textPrimary)
+                    Text("每张卡、花呗、零钱各花了多少")
                         .font(.system(size: 11))
                         .foregroundStyle(Color.textTertiary)
                         .lineLimit(1)

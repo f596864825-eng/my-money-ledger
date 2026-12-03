@@ -1,0 +1,223 @@
+import XCTest
+@testable import AssetLife
+
+/// 付款方式：平台（微信/支付宝）+ 工具（信用卡尾号/花呗/零钱）+ 月度统计分组。
+final class PaymentMethodTests: XCTestCase {
+
+    // MARK: - 老数据兼容
+
+    /// 库里已经存着的 wechat / credit / huabei 必须还能读出来，
+    /// 否则一升级历史账单的付款方式全变空白。
+    func test_legacy_single_keys_still_decode() {
+        XCTAssertEqual(PaymentMethod.fromStorage("wechat")?.storageKey, "wechat|balance")
+        XCTAssertEqual(PaymentMethod.fromStorage("alipay")?.storageKey, "alipay|balance")
+        XCTAssertEqual(PaymentMethod.fromStorage("huabei")?.storageKey, "alipay|huabei")
+        XCTAssertEqual(PaymentMethod.fromStorage("credit")?.storageKey, "bank|credit")
+        XCTAssertEqual(PaymentMethod.fromStorage("debit")?.storageKey, "bank|debit")
+        XCTAssertEqual(PaymentMethod.fromStorage("cash")?.storageKey, "cash|cash")
+
+        XCTAssertNil(PaymentMethod.fromStorage(nil))
+        XCTAssertNil(PaymentMethod.fromStorage(""))
+        XCTAssertNil(PaymentMethod.fromStorage("完全不认识的东西"))
+    }
+
+    func test_composite_key_roundtrip() {
+        let method = PaymentMethod(platform: .wechat, tool: .credit, last4: "1234")
+        XCTAssertEqual(method.storageKey, "wechat|credit|1234")
+        XCTAssertEqual(PaymentMethod.fromStorage("wechat|credit|1234")?.storageKey, method.storageKey)
+        XCTAssertEqual(PaymentMethod.fromStorage("wechat|credit|1234")?.last4, "1234")
+    }
+
+    // MARK: - 字段解析
+
+    func test_parse_wechat_card_field() {
+        let method = PaymentMethodParser.parseField("招商银行信用卡(1234)")
+        XCTAssertEqual(method?.platform, .bank)
+        XCTAssertEqual(method?.tool, .credit)
+        XCTAssertEqual(method?.last4, "1234")
+        XCTAssertEqual(method?.storageKey, "bank|credit|1234")
+    }
+
+    func test_parse_full_width_brackets() {
+        let method = PaymentMethodParser.parseField("中国银行储蓄卡（6277）")
+        XCTAssertEqual(method?.tool, .debit)
+        XCTAssertEqual(method?.last4, "6277")
+    }
+
+    func test_parse_balance_huabei_cash() {
+        XCTAssertEqual(PaymentMethodParser.parseField("零钱")?.storageKey, "wechat|balance")
+        XCTAssertEqual(PaymentMethodParser.parseField("微信零钱")?.storageKey, "wechat|balance")
+        XCTAssertEqual(PaymentMethodParser.parseField("花呗")?.storageKey, "alipay|huabei")
+        XCTAssertEqual(PaymentMethodParser.parseField("余额宝")?.storageKey, "alipay|balance")
+        XCTAssertEqual(PaymentMethodParser.parseField("支付宝余额")?.storageKey, "alipay|balance")
+        XCTAssertEqual(PaymentMethodParser.parseField("现金")?.storageKey, "cash|cash")
+        XCTAssertEqual(PaymentMethodParser.parseField("微信支付")?.storageKey, "wechat|balance")
+    }
+
+    /// 金额里也有 4 位数字，绝不能被当成卡号
+    func test_amount_is_never_read_as_last4() {
+        XCTAssertNil(PaymentMethodParser.extractLast4(from: "¥1234.00"))
+        XCTAssertNil(PaymentMethodParser.extractLast4(from: "35.00"))
+        XCTAssertNil(PaymentMethodParser.parseField("1234"))
+        XCTAssertEqual(PaymentMethodParser.extractLast4(from: "卡号(4521)"), "4521")
+        XCTAssertEqual(PaymentMethodParser.extractLast4(from: "尾号 8899"), "8899")
+    }
+
+    // MARK: - 整页截图
+
+    /// 微信详情页：标题和值被 OCR 拆成两行
+    func test_evidence_wechat_detail_split_lines() {
+        let text = """
+        转账-转给张三
+        -35.00
+        当前状态
+        支付成功
+        支付方式
+        招商银行信用卡(1234)
+        转账时间
+        2026年12月1日 12:33:12
+        转账单号
+        1000050001202612011234567890
+        """
+        let method = PaymentMethodParser.parseEvidence(in: text)
+        XCTAssertEqual(method?.storageKey, "bank|credit|1234")
+    }
+
+    /// 支付宝详情页：标题和值在同一行
+    func test_evidence_alipay_detail_inline() {
+        let text = """
+        账单详情
+        美团外卖
+        -35.00
+        交易成功
+        创建时间 2026-12-01 12:33:12
+        付款时间 2026-12-01 12:33:20
+        付款方式 花呗
+        商品说明 美团外卖订单
+        商户订单号 20261201123320
+        """
+        let method = PaymentMethodParser.parseEvidence(in: text)
+        XCTAssertEqual(method?.storageKey, "alipay|huabei")
+    }
+
+    func test_evidence_wechat_balance() {
+        let text = """
+        微信支付
+        支付方式
+        零钱
+        转账时间 2026-12-01 09:00:00
+        """
+        XCTAssertEqual(PaymentMethodParser.parseEvidence(in: text)?.storageKey, "wechat|balance")
+    }
+
+    /// 页面里只有商户名和金额，没有付款方式 → 不许瞎猜
+    func test_evidence_without_payment_returns_nil() {
+        let text = """
+        美团外卖
+        -35.00
+        2026年12月1日 12:33:12
+        """
+        XCTAssertNil(PaymentMethodParser.parseEvidence(in: text))
+    }
+
+    // MARK: - 展示名 → 再解析（导入/导出往返）
+
+    func test_title_roundtrip() {
+        let cases: [(PaymentMethod, String?, String)] = [
+            (PaymentMethod(platform: .wechat, tool: .credit, last4: "1234"), "招行信用卡", "微信·招行信用卡(1234)"),
+            (PaymentMethod(platform: .alipay, tool: .huabei), nil, "支付宝·花呗"),
+            (PaymentMethod(platform: .wechat, tool: .balance), nil, "微信·零钱"),
+            (PaymentMethod(platform: .alipay, tool: .balance), nil, "支付宝·余额"),
+            (PaymentMethod(platform: .bank, tool: .credit, last4: "8899"), nil, "信用卡(8899)"),
+            (PaymentMethod(platform: .cash, tool: .cash), nil, "现金")
+        ]
+        for (method, cardName, label) in cases {
+            XCTAssertEqual(method.title(cardName: cardName), label)
+            XCTAssertEqual(PaymentMethodParser.parseField(label)?.storageKey, method.storageKey, "解析失败：\(label)")
+        }
+    }
+
+    // MARK: - 分组键
+
+    func test_group_key_merges_same_card_across_platforms() {
+        let viaWechat = PaymentMethod(platform: .wechat, tool: .credit, last4: "1234")
+        let viaAlipay = PaymentMethod(platform: .alipay, tool: .credit, last4: "1234")
+        XCTAssertEqual(viaWechat.groupKey, viaAlipay.groupKey, "同一张卡不该被拆成两行")
+
+        let wechatBalance = PaymentMethod(platform: .wechat, tool: .balance)
+        let alipayBalance = PaymentMethod(platform: .alipay, tool: .balance)
+        XCTAssertNotEqual(wechatBalance.groupKey, alipayBalance.groupKey, "零钱和余额要分开看")
+
+        let anotherCard = PaymentMethod(platform: .wechat, tool: .credit, last4: "5678")
+        XCTAssertNotEqual(viaWechat.groupKey, anotherCard.groupKey, "两张不同的卡不能并成一行")
+    }
+
+    // MARK: - 账单解析端到端
+
+    func test_bill_parser_fills_payment_from_detail_page() {
+        let text = """
+        转账-转给张三
+        -35.00
+        当前状态
+        支付成功
+        支付方式
+        招商银行信用卡(1234)
+        转账时间
+        2026年12月1日 12:33:12
+        """
+        guard let table = BillTextParser.parse(text) else {
+            return XCTFail("解析失败")
+        }
+        XCTAssertEqual(table.rows.count, 1)
+        guard let row = table.rows.first else { return }
+        XCTAssertEqual(row.count, 6)
+        XCTAssertEqual(row[1], "支出")
+        XCTAssertEqual(row[2], "35.00")
+        XCTAssertEqual(row[5], "信用卡(1234)", "付款方式要落到「账户」列")
+        XCTAssertTrue(row[0].hasPrefix("2026-12-01"))
+    }
+
+    /// 转账单号夹在金额和日期中间，不能被当成金额（曾经的 bug）
+    func test_bill_parser_ignores_order_number_as_amount() {
+        let text = """
+        转账-转给张三
+        -35.00
+        转账单号
+        1000050001202612011234567890
+        转账时间
+        2026年12月1日 12:33:12
+        """
+        guard let table = BillTextParser.parse(text) else {
+            return XCTFail("解析失败")
+        }
+        XCTAssertEqual(table.rows.count, 1)
+        XCTAssertEqual(table.rows.first?[2], "35.00")
+    }
+
+    /// 老的手写文本（没有支付方式）不能因为新逻辑变成一堆垃圾账户
+    func test_freeform_without_payment_keeps_account_empty() {
+        let text = """
+        2026-11-03 12:00 星巴克 -35.00
+        2026-11-04 19:30 地铁 -6.00
+        """
+        guard let table = BillTextParser.parse(text) else {
+            return XCTFail("解析失败")
+        }
+        XCTAssertEqual(table.rows.count, 2)
+        XCTAssertTrue(table.rows.allSatisfy { $0[5].isEmpty })
+    }
+
+    // MARK: - 老展示位
+
+    func test_fund_account_find_understands_composite_key() {
+        let found = FundAccount.find(key: "wechat|credit|1234")
+        XCTAssertNotNil(found)
+        XCTAssertEqual(found?.emoji, "💳")
+        XCTAssertTrue(found?.name.contains("1234") ?? false)
+
+        // 老 key 保持不变，避免历史账显示错
+        XCTAssertEqual(FundAccount.find(key: "wechat")?.name, "微信")
+        XCTAssertEqual(FundAccount.find(key: "huabei")?.name, "花呗")
+        XCTAssertNil(FundAccount.find(key: "bank|unknown"))
+    }
+}

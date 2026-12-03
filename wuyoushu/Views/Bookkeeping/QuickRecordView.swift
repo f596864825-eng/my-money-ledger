@@ -55,6 +55,7 @@ struct QuickRecordView: View {
         case candidates
         case voice
         case photoImport
+        case payment
 
         var id: String { rawValue }
     }
@@ -285,6 +286,8 @@ struct QuickRecordView: View {
                 VoiceRecordSheet { draft in
                     applyVoiceDraft(draft)
                 }
+            case .payment:
+                PaymentMethodPickerSheet(selectedKey: $selectedFundAccount)
             case .photoImport:
                 PhotoPicker(
                     onPick: { image in
@@ -479,6 +482,7 @@ struct QuickRecordView: View {
                         showDatePickerOverlay = true
                     }
                 }
+                paymentChip
                 if let cat = selectedCategory, let catObj = BookkeepingCategory.find(key: cat) {
                     quickActionChip(icon: nil, title: catObj.localizedName) {
                         isNoteFocused = false
@@ -573,6 +577,32 @@ struct QuickRecordView: View {
         formatter.locale = .autoupdatingCurrent
         formatter.setLocalizedDateFormatFromTemplate("Md")
         return formatter.string(from: date)
+    }
+
+    /// 付款方式：选过就显示「微信·招行信用卡(1234)」，没选显示「付款方式」
+    private var paymentChip: some View {
+        let method = PaymentMethod.fromStorage(selectedFundAccount)
+        let title = method?.resolvedTitle() ?? "付款方式"
+        let isSet = method != nil
+        return Button {
+            isNoteFocused = false
+            Haptics.selection()
+            setSheet(.payment, active: true)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "creditcard")
+                    .font(.system(size: 11))
+                Text(title)
+                    .font(.system(size: 12, weight: isSet ? .medium : .regular))
+                    .lineLimit(1)
+            }
+            .foregroundColor(isSet ? Color.brandPrimary600 : .secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(isSet ? Color.brandPrimary500.opacity(0.12) : Color(.tertiarySystemGroupedBackground))
+            .cornerRadius(14)
+        }
+        .buttonStyle(.plain)
     }
 
     private func quickActionChip(icon: String?, title: String, action: @escaping () -> Void) -> some View {
@@ -1605,21 +1635,15 @@ struct QuickRecordView: View {
         return BillSource.inferFundAccount(from: parsed.billSource, rawText: rawText)
     }
 
+    /// 「招商银行信用卡(1234)」→ `wechat|credit|1234` 这样的组合写法，
+    /// 这样既能看出是微信付的，也能认出是哪张卡。
     private func mapFundNameToFundAccountKey(_ fundName: String) -> String? {
+        if let method = PaymentMethodParser.parseField(fundName) {
+            return method.storageKey
+        }
         let normalized = fundName.lowercased()
-
-        if normalized.contains("花呗") { return "huabei" }
-        if normalized.contains("信用卡") { return "credit" }
-        if normalized.contains("借记卡") || normalized.contains("储蓄卡") || normalized.contains("银行卡") {
-            return "debit"
-        }
-        if normalized.contains("零钱") || normalized.contains("微信") {
-            return "wechat"
-        }
-        if normalized.contains("余额宝") || normalized.contains("支付宝") || normalized.contains("余额") {
-            return "alipay"
-        }
-
+        if normalized.contains("微信") { return "wechat" }
+        if normalized.contains("支付宝") { return "alipay" }
         return nil
     }
 

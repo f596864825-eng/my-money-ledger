@@ -83,5 +83,6 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -only-testing:AssetLifeTests/VoiceBillParserTests \
             -only-testing:AssetLifeTests/WhereaboutsAnalyzerTests \
+            -only-testing:AssetLifeTests/PaymentMethodTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO

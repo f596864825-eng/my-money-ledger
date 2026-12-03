@@ -82,6 +82,7 @@ struct CreditCardEditorView: View {
     @State private var repaymentDay: Int = 1
     @State private var repayText: String = ""
     @State private var chargeText: String = ""
+    @State private var last4: String = ""
     @State private var showDeleteConfirm = false
 
     private var isEditing: Bool { card != nil }
@@ -95,7 +96,7 @@ struct CreditCardEditorView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section(header: Text("卡片信息")) {
+                Section(header: Text("卡片信息"), footer: Text("「卡号后四位」填了以后，微信/支付宝账单截图里出现这张卡，就能自动认出来是哪张。")) {
                     TextField("名称，如 招行信用卡", text: $name)
                     HStack {
                         Text("额度")
@@ -112,6 +113,19 @@ struct CreditCardEditorView: View {
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 120)
+                    }
+                    HStack {
+                        Text("卡号后四位")
+                        Spacer()
+                        TextField("如 1234", text: $last4)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 100)
+                            .onChange(of: last4) { value in
+                                // 只留数字，最多 4 位
+                                let digits = String(value.filter { $0.isNumber }.prefix(4))
+                                if digits != value { last4 = digits }
+                            }
                     }
                     Stepper(value: $repaymentDay, in: 1...31) {
                         HStack {
@@ -185,6 +199,7 @@ struct CreditCardEditorView: View {
                     limitText = card.limit == 0 ? "" : String(format: "%.2f", card.limit)
                     owedText = card.owed == 0 ? "" : String(format: "%.2f", card.owed)
                     repaymentDay = card.repaymentDay
+                    last4 = card.last4 ?? ""
                 }
             }
             .alert("确认删除", isPresented: $showDeleteConfirm) {
@@ -238,7 +253,8 @@ struct CreditCardEditorView: View {
             name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "信用卡" : name,
             limit: max(limit, 0),
             owed: max(owed, 0),
-            repaymentDay: repaymentDay
+            repaymentDay: repaymentDay,
+            last4: last4.isEmpty ? nil : last4
         )
         if isEditing {
             store.updateCreditCard(newCard)

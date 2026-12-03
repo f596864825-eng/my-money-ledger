@@ -59,6 +59,8 @@ struct CreditCard: Codable, Identifiable, Hashable {
     var owed: Double           // 当前欠款
     var repaymentDay: Int      // 每月还款日 1-31
     var note: String?
+    /// 卡号后四位。截图识别靠它认出「这笔是哪张卡刷的」，没有也不影响其他功能。
+    var last4: String?
 
     init(
         id: UUID = UUID(),
@@ -66,7 +68,8 @@ struct CreditCard: Codable, Identifiable, Hashable {
         limit: Double = 0,
         owed: Double = 0,
         repaymentDay: Int = 1,
-        note: String? = nil
+        note: String? = nil,
+        last4: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -74,6 +77,7 @@ struct CreditCard: Codable, Identifiable, Hashable {
         self.owed = owed
         self.repaymentDay = min(max(repaymentDay, 1), 31)
         self.note = note
+        self.last4 = PaymentMethod.normalizedLast4(last4)
     }
 
     var availableLimit: Double {
@@ -86,7 +90,7 @@ struct CreditCard: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, limit, owed, repaymentDay, note
+        case id, name, limit, owed, repaymentDay, note, last4
     }
 
     /// 合成的解码不会走 init，这里补一次还款日的范围修正，
@@ -100,6 +104,8 @@ struct CreditCard: Codable, Identifiable, Hashable {
         let rawDay = try c.decodeIfPresent(Int.self, forKey: .repaymentDay) ?? 1
         repaymentDay = min(max(rawDay, 1), 31)
         note = try c.decodeIfPresent(String.self, forKey: .note)
+        // 老备份里没有 last4，缺了就当没填，不要因此让整张卡解不出来
+        last4 = PaymentMethod.normalizedLast4(try c.decodeIfPresent(String.self, forKey: .last4))
     }
 }
 

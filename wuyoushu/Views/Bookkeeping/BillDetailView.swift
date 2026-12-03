@@ -306,14 +306,19 @@ struct BillDetailView: View {
     private var fundAccountPickerRow: some View {
         HStack(spacing: 12) {
             rowIcon("creditcard.fill", color: .warmYellow)
-            Text("资金账户")
+            Text("付款方式")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
             Spacer()
-            Picker("资金账户", selection: $editFundAccountKey) {
+            Picker("付款方式", selection: $editFundAccountKey) {
                 Text("未设置").tag("")
-                ForEach(FundAccount.all, id: \.key) { account in
-                    Text("\(account.emoji) \(account.name)").tag(account.key)
+                ForEach(fundAccountOptions, id: \.storageKey) { method in
+                    Text("\(method.emoji) \(method.resolvedTitle())").tag(method.storageKey)
+                }
+                // 老记录存的是 wechat / credit 这种旧写法，列表里没有对应项，
+                // 不补一行的话 Picker 会显示成空白
+                if let legacy = legacySelectionForPicker {
+                    Text("\(legacy.emoji) \(legacy.name)").tag(editFundAccountKey)
                 }
             }
             .pickerStyle(.menu)
@@ -323,6 +328,24 @@ struct BillDetailView: View {
         .overlay(alignment: .bottom) {
             Divider().padding(.leading, 56)
         }
+    }
+
+    private var fundAccountOptions: [PaymentMethod] {
+        var seen = Set<String>()
+        var list: [PaymentMethod] = []
+        for method in PaymentMethod.options(cards: MoneyAccountStore.shared.accounts.creditCards)
+        where !seen.contains(method.storageKey) {
+            seen.insert(method.storageKey)
+            list.append(method)
+        }
+        return list
+    }
+
+    /// 当前值不在可选项里时，返回它的展示信息，用来占住 Picker 的那一行
+    private var legacySelectionForPicker: FundAccount? {
+        guard !editFundAccountKey.isEmpty else { return nil }
+        guard !fundAccountOptions.contains(where: { $0.storageKey == editFundAccountKey }) else { return nil }
+        return FundAccount.find(key: editFundAccountKey)
     }
 
     private var editSourceRow: some View {

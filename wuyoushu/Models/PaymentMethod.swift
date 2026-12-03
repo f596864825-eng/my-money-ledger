@@ -1,0 +1,392 @@
+import Foundation
+
+/// 付款的「平台」：钱从哪个 App / 场景出去。
+enum PaymentPlatform: String, Codable, CaseIterable {
+    case wechat
+    case alipay
+    case bank
+    case cash
+
+    var displayName: String {
+        switch self {
+        case .wechat: return "微信"
+        case .alipay: return "支付宝"
+        case .bank: return "银行卡"
+        case .cash: return "现金"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .wechat: return "💚"
+        case .alipay: return "💙"
+        case .bank: return "🏦"
+        case .cash: return "💵"
+        }
+    }
+}
+
+/// 付款的「工具」：这笔钱实际从哪个口袋出的。
+enum PaymentTool: String, Codable, CaseIterable {
+    case balance
+    case huabei
+    case credit
+    case debit
+    case cash
+
+    var isLiability: Bool {
+        switch self {
+        case .credit, .huabei: return true
+        default: return false
+        }
+    }
+}
+
+/// 一条账单的付款方式：平台 + 工具 +（信用卡时）卡号后四位。
+///
+/// 为什么要合成一层：账单里存的还是原来那个 `fundAccountKey` 字段（CoreData 表结构不能动，
+/// 加字段要做迁移，有丢数据的风险），所以把「微信 · 招行信用卡(1234)」压成一个字符串存进去：
+///
+///     wechat|credit|1234
+///     alipay|huabei
+///     wechat|balance
+///
+/// 老记录里的 `wechat` / `credit` / `huabei` 也能读出来，历史数据一个字都不用改。
+struct PaymentMethod: Hashable {
+    var platform: PaymentPlatform
+    var tool: PaymentTool
+    /// 信用卡 / 储蓄卡的后四位，用来对上具体哪张卡
+    var last4: String?
+
+    init(platform: PaymentPlatform, tool: PaymentTool, last4: String? = nil) {
+        self.platform = platform
+        self.tool = tool
+        self.last4 = PaymentMethod.normalizedLast4(last4)
+    }
+
+    // MARK: - 存储写法
+
+    var storageKey: String {
+        if let last4, !last4.isEmpty {
+            return "\(platform.rawValue)|\(tool.rawValue)|\(last4)"
+        }
+        return "\(platform.rawValue)|\(tool.rawValue)"
+    }
+
+    /// 解析存储字段。既能读新写法，也能读老版本的 `wechat` / `credit` / `huabei`。
+    static func fromStorage(_ raw: String?) -> PaymentMethod? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+
+        // 新写法：platform|tool|last4
+        if raw.contains("|") {
+            let parts = raw.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 2,
+                  let platform = PaymentPlatform(rawValue: parts[0]),
+                  let tool = PaymentTool(rawValue: parts[1]) else {
+                return nil
+            }
+            let last4 = parts.count >= 3 ? PaymentMethod.normalizedLast4(parts[2]) : nil
+            return PaymentMethod(platform: platform, tool: tool, last4: last4)
+        }
+
+        // 老写法：单一账户 key
+        switch raw {
+        case "wechat": return PaymentMethod(platform: .wechat, tool: .balance)
+        case "alipay": return PaymentMethod(platform: .alipay, tool: .balance)
+        case "huabei": return PaymentMethod(platform: .alipay, tool: .huabei)
+        case "credit": return PaymentMethod(platform: .bank, tool: .credit)
+        case "debit": return PaymentMethod(platform: .bank, tool: .debit)
+        case "cash": return PaymentMethod(platform: .cash, tool: .cash)
+        default:
+            // 有些老备份里存的是中文名，尽量认出来
+            return PaymentMethodParser.parseField(raw)
+        }
+    }
+
+    static func decode(_ raw: String?) -> PaymentMethod? {
+        fromStorage(raw)
+    }
+
+    static func normalizedLast4(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let digits = value.filter { $0.isNumber }
+        guard digits.count >= 4 else { return nil }
+        return String(digits.suffix(4))
+    }
+
+    // MARK: - 展示
+
+    /// 工具名（不带平台）
+    func toolTitle(cardName: String? = nil) -> String {
+        switch tool {
+        case .balance:
+            return platform == .wechat ? "零钱" : "余额"
+        case .huabei:
+            return "花呗"
+        case .credit:
+            let base = cardName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let name = base.isEmpty ? "信用卡" : base
+            if let last4, !name.contains(last4) {
+                return "\(name)(\(last4))"
+            }
+            return name
+        case .debit:
+            if let last4 { return "储蓄卡(\(last4))" }
+            return "储蓄卡"
+        case .cash:
+            return "现金"
+        }
+    }
+
+    /// 完整展示名：`微信 · 招行信用卡(1234)`。
+    /// 银行卡本身已经说明了一切，不再重复「银行卡 · 」前缀。
+    func title(cardName: String? = nil) -> String {
+        let toolText = toolTitle(cardName: cardName)
+        switch platform {
+        case .bank, .cash:
+            return toolText
+        case .wechat, .alipay:
+            return "\(platform.displayName)·\(toolText)"
+        }
+    }
+
+    /// 自动去卡片列表里找这张卡的名字（找不到就显示「信用卡(1234)」）
+    func resolvedTitle() -> String {
+        title(cardName: matchedCard()?.name)
+    }
+
+    var emoji: String {
+        switch tool {
+        case .huabei: return "🌸"
+        case .credit: return "💳"
+        case .debit: return "🏦"
+        case .cash: return "💵"
+        case .balance: return platform == .wechat ? "💚" : "💙"
+        }
+    }
+
+    func matchedCard() -> CreditCard? {
+        guard tool == .credit, let last4 else { return nil }
+        return MoneyAccountStore.shared.accounts.creditCards.first { $0.last4 == last4 }
+    }
+
+    // MARK: - 统计分组
+
+    /// 月度统计用的分组键。
+    /// 信用卡按「哪张卡」合并——同一张卡可能有时用微信付、有时用支付宝付，
+    /// 但用户想知道的是「这张卡这个月刷了多少」，不该拆成两行。
+    var groupKey: String {
+        switch tool {
+        case .credit:
+            return "credit|\(last4 ?? "unknown")"
+        case .debit:
+            return "debit|\(last4 ?? "unknown")"
+        case .balance:
+            return "\(platform.rawValue)|balance"
+        default:
+            return tool.rawValue
+        }
+    }
+
+    /// 分组行要不要显示平台（同组的平台可能不止一个）
+    var isPlatformSpecificGroup: Bool {
+        tool == .balance
+    }
+
+    // MARK: - 可选列表
+
+    /// 记账时平铺展示的全部选项：微信零钱、支付宝余额、花呗、每张信用卡、储蓄卡、现金。
+    static func options(cards: [CreditCard]) -> [PaymentMethod] {
+        var list: [PaymentMethod] = [
+            PaymentMethod(platform: .wechat, tool: .balance),
+            PaymentMethod(platform: .alipay, tool: .balance),
+            PaymentMethod(platform: .alipay, tool: .huabei)
+        ]
+        for card in cards {
+            list.append(PaymentMethod(platform: .bank, tool: .credit, last4: card.last4))
+        }
+        list.append(PaymentMethod(platform: .bank, tool: .debit))
+        list.append(PaymentMethod(platform: .cash, tool: .cash))
+        return list
+    }
+
+    /// 没有尾号的卡不能参与「按卡统计」，用这个提示用户去补。
+    static func cardsMissingLast4(_ cards: [CreditCard]) -> [CreditCard] {
+        cards.filter { $0.last4 == nil }
+    }
+}
+
+// MARK: - 付款方式文本解析
+
+/// 从截图文字 / CSV 单元格 / 我们自己生成的展示名里，认出付款方式。
+enum PaymentMethodParser {
+
+    /// 只有这些词、没有具体内容时，说明是「支付方式」这个标题，值在下一行。
+    static func isFieldLabel(_ line: String) -> Bool {
+        let trimmed = line
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "：", with: "")
+            .replacingOccurrences(of: ":", with: "")
+        return ["支付方式", "付款方式", "支付账户", "付款账户", "扣款方式", "交易方式"].contains(trimmed)
+    }
+
+    /// 一行里既带标题又带值，例如「付款方式 花呗」。
+    static func valueFrom_labeledLine(_ line: String) -> String? {
+        for label in ["支付方式", "付款方式", "支付账户", "付款账户", "扣款方式", "交易方式"] {
+            guard let range = line.range(of: label) else { continue }
+            var tail = String(line[range.upperBound...])
+            tail = tail.trimmingCharacters(in: CharacterSet(charactersIn: " :：|"))
+            if !tail.isEmpty { return tail }
+        }
+        return nil
+    }
+
+    /// 解析单个付款方式字段，例如 `零钱`、`招商银行信用卡(1234)`、`微信·花呗`。
+    static func parseField(_ raw: String) -> PaymentMethod? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+
+        // 已经是存储写法
+        if text.contains("|") { return PaymentMethod.fromStorage(text) }
+
+        let last4 = extractLast4(from: text)
+        let platformHint = detectPlatform(in: text)
+        // 只写了平台（「微信」「支付宝」）时，按该平台的余额理解：
+        // 微信叫零钱、支付宝叫余额；银行卡不写卡类型就说不清是哪种，宁可返回 nil 让用户选。
+        let tool = detectTool(in: text, hasLast4: last4 != nil, platformHint: platformHint)
+            ?? defaultTool(for: platformHint)
+        guard let tool else { return nil }
+
+        let platform: PaymentPlatform
+        if let platformHint {
+            platform = platformHint
+        } else {
+            switch tool {
+            case .credit, .debit: platform = .bank
+            case .cash: platform = .cash
+            case .huabei: platform = .alipay
+            case .balance: platform = .alipay   // 只写「余额」时按支付宝理解（微信叫零钱）
+            }
+        }
+
+        return PaymentMethod(platform: platform, tool: tool, last4: last4)
+    }
+
+    /// 整页截图 / 整段文字里找付款方式。
+    /// 优先找「支付方式」那一行；找不到再全文兜底认关键词。
+    static func parseEvidence(in text: String) -> PaymentMethod? {
+        let lines = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let platformHint = detectPlatform(in: text)
+
+        for (index, line) in lines.enumerated() {
+            if let value = valueFrom_labeledLine(line),
+               let parsed = parseField(withPlatformHint(value, platformHint)) {
+                return parsed
+            }
+            if isFieldLabel(line) {
+                // 值在下一行（截图里标题和值经常被拆成两行）
+                if index + 1 < lines.count {
+                    let next = lines[index + 1]
+                    if !isFieldLabel(next),
+                       let parsed = parseField(withPlatformHint(next, platformHint)) {
+                        return parsed
+                    }
+                }
+                continue
+            }
+        }
+
+        // 没有「支付方式」标题，就从全文里找最具体的那个词
+        for line in lines {
+            let last4 = extractLast4(from: line)
+            guard line.contains("花呗")
+                    || line.contains("信用卡")
+                    || line.contains("贷记卡")
+                    || line.contains("零钱")
+                    || line.contains("余额宝")
+                    || (last4 != nil && (line.contains("储蓄卡") || line.contains("借记卡") || line.contains("银行"))) else {
+                continue
+            }
+            if let parsed = parseField(withPlatformHint(line, platformHint)) {
+                return parsed
+            }
+        }
+
+        return nil
+    }
+
+    /// 解析我们自己写进「账户」列 / CSV 的展示名，例如 `微信·招行信用卡(1234)`。
+    static func parseLabel(_ raw: String) -> PaymentMethod? {
+        parseField(raw)
+    }
+
+    // MARK: - 内部判定
+
+    private static func withPlatformHint(_ value: String, _ hint: PaymentPlatform?) -> String {
+        guard let hint else { return value }
+        // 值本身没写平台时，把整页判断出的平台补进去，让 parseField 知道是谁付的
+        if detectPlatform(in: value) != nil { return value }
+        return "\(hint.displayName) \(value)"
+    }
+
+    private static func detectPlatform(in text: String) -> PaymentPlatform? {
+        let lower = text.lowercased()
+        if text.contains("微信") || lower.contains("wechat") || text.contains("零钱") {
+            return .wechat
+        }
+        if text.contains("支付宝") || text.contains("余额宝") || text.contains("花呗") || lower.contains("alipay") {
+            return .alipay
+        }
+        if text.contains("云闪付") || text.contains("银联") || text.contains("Apple Pay") {
+            return .bank
+        }
+        return nil
+    }
+
+    private static func defaultTool(for platform: PaymentPlatform?) -> PaymentTool? {
+        switch platform {
+        case .wechat, .alipay: return .balance
+        case .cash: return .cash
+        case .bank, .none: return nil
+        }
+    }
+
+    private static func detectTool(in text: String, hasLast4: Bool, platformHint: PaymentPlatform?) -> PaymentTool? {
+        if text.contains("花呗") || text.contains("信用购") { return .huabei }
+        if text.contains("信用卡") || text.contains("贷记卡") { return .credit }
+        if text.contains("储蓄卡") || text.contains("借记卡") || text.contains("银行卡") { return .debit }
+        if text.contains("零钱") || text.contains("余额宝") || text.contains("余额") || text.contains("钱包") { return .balance }
+        if text.contains("现金") { return .cash }
+        // 「招商银行(1234)」这种没写卡类型的，按信用卡理解（储蓄卡一定会写明「储蓄卡」）
+        if text.contains("银行"), hasLast4 { return .credit }
+        if text.contains("银行") { return .debit }
+        return nil
+    }
+
+    /// 卡号后四位：(1234) / （1234） / 尾号1234 / 卡号 1234
+    static func extractLast4(from text: String) -> String? {
+        let patterns = [
+            "[（(【\\[]\\s*(\\d{4})\\s*[）)】\\]]",
+            "尾号\\s*(\\d{4})",
+            "卡号[^0-9]{0,4}(\\d{4})\\b",
+            "\\*{2,}\\s*(\\d{4})"
+        ]
+        let ns = text as NSString
+        for pattern in patterns {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(location: 0, length: ns.length)
+            guard let match = re.firstMatch(in: text, options: [], range: range),
+                  match.numberOfRanges >= 2 else { continue }
+            let captured = ns.substring(with: match.range(at: 1))
+            if captured.count == 4 { return captured }
+        }
+        // 「支付宝余额宝」这类没有卡号；单独 4 位数字也不要乱认（可能是金额），所以只认带括号的
+        return nil
+    }
+}
