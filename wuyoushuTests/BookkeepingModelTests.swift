@@ -91,7 +91,8 @@ final class BookkeepingModelTests: XCTestCase {
             categoryKey: "dining"
         )
 
-        XCTAssertEqual(transaction.categoryName, "餐饮")
+        // 分类名走 L10n，CI 模拟器是英文环境，不能直接写死中文
+        XCTAssertEqual(transaction.categoryName, L10n.tr("餐饮"))
         XCTAssertEqual(transaction.categoryEmoji, "🍽️")
     }
 
@@ -103,7 +104,7 @@ final class BookkeepingModelTests: XCTestCase {
             subcategoryKey: "lunch"
         )
 
-        XCTAssertEqual(transaction.subcategoryName, "午餐")
+        XCTAssertEqual(transaction.subcategoryName, L10n.tr("午餐"))
     }
 
     func test_transaction_unknownCategory() {
