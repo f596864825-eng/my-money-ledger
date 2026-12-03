@@ -176,13 +176,6 @@ final class WechatTransactionParser {
     // MARK: - AChai对齐新增常量
 
     /// 微信资金账户关键词
-    private static let wechatFundAccountKeywords: [String: String] = [
-        "零钱": "零钱",
-        "零钱通": "零钱通",
-        "银行": "银行卡",
-        "信用卡": "信用卡"
-    ]
-
     /// 微信toBiz/商户全称标签
     private static let toBizLabels = [
         "收款方全称", "商户全称", "对方账户"
@@ -1387,27 +1380,39 @@ final class WechatTransactionParser {
 
     // MARK: - AChai对齐新增字段提取
 
-    /// 从完整文本中提取微信资金账户名称
+    /// 从完整文本中提取微信资金账户。
+    ///
+    /// 返回的是能直接落库的组合写法，例如 `wechat|debit|1234`。
+    /// 微信账单的「支付方式」一般写成「招商银行储蓄卡(1234)」，
+    /// 老实现只按关键词返回「银行卡」三个字，卡名和尾号全丢了，
+    /// 记完账根本看不出这笔是微信里哪张卡付的。
     static func extractFundName(from text: String) -> String? {
-        for (keyword, fundName) in wechatFundAccountKeywords {
-            if text.contains(keyword) {
-                return fundName
-            }
+        if let method = PaymentMethodParser.parseEvidence(in: text) {
+            // 页面里未必有「微信」两个字，但既然走的是微信解析器，平台就是微信
+            return PaymentMethod(platform: .wechat, tool: method.tool, last4: method.last4).storageKey
+        }
+
+        if text.contains("零钱通") || text.contains("零钱") {
+            return PaymentMethod(platform: .wechat, tool: .balance).storageKey
+        }
+        if text.contains("信用卡") {
+            return PaymentMethod(platform: .wechat, tool: .credit).storageKey
+        }
+        if text.contains("银行") || text.contains("储蓄卡") {
+            return PaymentMethod(platform: .wechat, tool: .debit).storageKey
         }
         return nil
     }
 
-    /// 从结构化单元格中提取资金账户
+    /// 从结构化单元格中提取资金账户。
+    /// 单元格按阅读顺序拼回文本，再走同一套「支付方式」识别，
+    /// 这样「支付方式」和它的值被拆成两个 cell 时也能对上。
     private static func extractFundNameFromCells(_ cells: [RecognizedCell]) -> String? {
-        for cell in cells {
-            let text = cell.value
-            for (keyword, fundName) in wechatFundAccountKeywords {
-                if text.contains(keyword) {
-                    return fundName
-                }
-            }
-        }
-        return nil
+        let joined = cells
+            .map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return extractFundName(from: joined)
     }
 
     /// 提取交易对方/商户全称

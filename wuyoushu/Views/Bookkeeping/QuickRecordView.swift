@@ -1067,16 +1067,18 @@ struct QuickRecordView: View {
                 let parsed = parser.bestCandidate(from: parsedTransactions)
 
                 await MainActor.run {
+                    // 截图就是这一笔，识别出来的金额、分类、付款方式都该盖掉上次记住的默认值，
+                    // 否则用户会看到「付款方式」还停在上次那张卡上，以为没识别出来。
                     handleParsedTransactions(
                         parsedTransactions,
                         fallbackText: ocrResult.fullText,
-                        overwriteExisting: false
+                        overwriteExisting: true
                     )
 
                     if parsedTransactions.isEmpty, let parsed = parsed {
                         applyCandidatePayload(
                             ParsedTransactionCandidatePayload(transaction: parsed),
-                            overwriteExisting: false,
+                            overwriteExisting: true,
                             fallbackText: ocrResult.fullText
                         )
                     }

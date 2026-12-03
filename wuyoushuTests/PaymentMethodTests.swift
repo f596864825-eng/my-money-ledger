@@ -413,4 +413,60 @@ final class PaymentMethodTests: XCTestCase {
 
         XCTAssertNil(rows.first?.platformBreakdownText)
     }
+
+    // MARK: - 截图识别出来的付款信息
+
+    /// 微信详情页「支付方式」下面写的是哪张卡，识别后必须能落到具体那张卡上，
+    /// 不能只留下一个「银行卡」。
+    func test_wechat_ocr_reads_the_actual_card() {
+        let text = """
+        微信支付
+        转账
+        -35.00
+        当前状态 支付成功
+        支付方式
+        招商银行储蓄卡(1234)
+        转账时间 2026-12-03 10:00:00
+        转账单号 1000050001202612031234
+        """
+
+        let transactions = WechatTransactionParser.parse(text: text)
+        XCTAssertEqual(transactions.first?.fundName, "wechat|debit|1234")
+    }
+
+    /// 支付宝「付款方式」写信用卡时，要认出是哪张、并且归到支付宝。
+    func test_alipay_ocr_reads_the_actual_card() {
+        let text = """
+        账单详情
+        -66.00
+        商户名称 星巴克
+        付款方式 招商银行信用卡(5678)
+        交易成功
+        """
+
+        let transactions = AlipayTransactionParser.parse(text: text)
+        XCTAssertEqual(transactions.first?.fundName, "alipay|credit|5678")
+    }
+
+    /// 只写了「零钱」时，落在微信零钱上。
+    func test_wechat_ocr_reads_balance() {
+        let text = """
+        微信支付
+        -12.00
+        支付方式 零钱
+        收款方 便利店
+        """
+
+        let transactions = WechatTransactionParser.parse(text: text)
+        XCTAssertEqual(transactions.first?.fundName, "wechat|balance")
+    }
+
+    /// 支付宝余额宝/花呗也要落到正确来源。
+    func test_alipay_ocr_reads_huabei_and_balance() {
+        let huabei = AlipayTransactionParser.parse(text: "支付宝\n-20.00\n付款方式 花呗\n交易成功")
+        XCTAssertEqual(huabei.first?.fundName, "alipay|huabei")
+
+        let balance = AlipayTransactionParser.parse(text: "支付宝\n-20.00\n付款方式 余额宝\n交易成功")
+        XCTAssertEqual(balance.first?.fundName, "alipay|balance")
+    }
 }

@@ -25,13 +25,24 @@ struct PaymentMethodPickerSheet: View {
     private var cards: [CreditCard] { store.accounts.creditCards }
 
     private var sources: [PaymentMethod] {
-        var seen = Set<String>()
-        var list: [PaymentMethod] = []
-        for method in PaymentMethod.sources(for: platform, cards: cards) where !seen.contains(method.storageKey) {
-            seen.insert(method.storageKey)
-            list.append(method)
+        var list = PaymentMethod.sources(for: platform, cards: cards)
+
+        // 截图识别可能给出「微信·储蓄卡(1234)」这种带尾号的组合，
+        // 而卡片清单里没录过这张储蓄卡——它不在平铺选项里，但必须显示出来并打上勾，
+        // 否则用户会以为识别丢了。
+        if let selected = PaymentMethod.fromStorage(selectedKey),
+           selected.platform == platform,
+           !list.contains(where: { $0.storageKey == selected.storageKey }) {
+            list.insert(selected, at: 0)
         }
-        return list
+
+        var seen = Set<String>()
+        var unique: [PaymentMethod] = []
+        for method in list where !seen.contains(method.storageKey) {
+            seen.insert(method.storageKey)
+            unique.append(method)
+        }
+        return unique
     }
 
     private var missingLast4Count: Int {

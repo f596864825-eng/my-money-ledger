@@ -1454,28 +1454,34 @@ final class AlipayTransactionParser {
 
     // MARK: - AChai对齐新增字段提取
 
-    /// 从完整文本中提取资金账户名称
+    /// 从完整文本中提取资金账户。
+    ///
+    /// 支付宝账单「付款方式」常写「招商银行储蓄卡(1234)」「余额宝」「花呗」，
+    /// 返回能直接落库的组合写法（`alipay|debit|1234`），这样才能看出是支付宝里哪张卡付的。
     static func extractFundName(from text: String) -> String? {
-        // 直接在全文中查找账户类型关键词
+        if let method = PaymentMethodParser.parseEvidence(in: text) {
+            // 支付宝页面上不一定印着「支付宝」，但走的是支付宝解析器，平台就是支付宝
+            return PaymentMethod(platform: .alipay, tool: method.tool, last4: method.last4).storageKey
+        }
+
         for (keyword, fundName) in fundAccountKeywords {
-            if text.contains(keyword) {
-                return fundName
+            guard text.contains(keyword) else { continue }
+            if let parsed = PaymentMethodParser.parseField(fundName) {
+                return PaymentMethod(platform: .alipay, tool: parsed.tool, last4: parsed.last4).storageKey
             }
+            return fundName
         }
         return nil
     }
 
-    /// 从结构化单元格中提取资金账户
+    /// 从结构化单元格中提取资金账户。
+    /// 单元格按阅读顺序拼回文本，避免「付款方式」和它的值被拆成两个 cell 时对不上。
     private static func extractFundNameFromCells(_ cells: [RecognizedCell]) -> String? {
-        for cell in cells {
-            let text = cell.value
-            for (keyword, fundName) in fundAccountKeywords {
-                if text.contains(keyword) {
-                    return fundName
-                }
-            }
-        }
-        return nil
+        let joined = cells
+            .map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return extractFundName(from: joined)
     }
 
     /// 提取交易对方/商户全称
