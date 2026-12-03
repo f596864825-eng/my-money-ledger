@@ -29,6 +29,7 @@ struct DiagnosticsView: View {
     @State private var biggestExpense: Double = 0
 
     @State private var showAllSubscriptions = false
+    @State private var showBudgetConfirm = false
     @State private var incomeText: String = ""
     @State private var budgetMessage: String?
     @State private var saveErrorMessage: String?
@@ -77,6 +78,16 @@ struct DiagnosticsView: View {
         }
         .background(Color.appPageBackground.ignoresSafeArea())
         .navigationBarHidden(true)
+        .confirmationDialog(
+            "会覆盖已有分类的预算",
+            isPresented: $showBudgetConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("覆盖并写入", role: .destructive) { applySuggestions() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("你自己设过额度的分类会被改成建议值，没设过的只新增。")
+        }
         .onAppear {
             incomeText = monthlyIncome > 0 ? String(format: "%.0f", monthlyIncome) : ""
             recompute()
@@ -261,8 +272,15 @@ struct DiagnosticsView: View {
 
                 Text("可动现金 " + money(freedom.spendableCash) + " ÷ 月支出 " + money(freedom.monthlySpend))
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.textTertiary)
-                    .lineLimit(1)
+                    .foregroundStyle(freedom.spendableCash > 0 ? Color.textTertiary : Color.semanticWarning)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if freedom.spendableCash <= 0 {
+                    Text("首页的账户余额还是 0，填了这里才算得准。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.semanticWarning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text("记满一个月，就能算出你能撑几个月。")
                     .font(.system(size: 12))
@@ -656,7 +674,11 @@ struct DiagnosticsView: View {
                 }
 
                 Button {
-                    applySuggestions()
+                    if hasBudgetOverwrite {
+                        showBudgetConfirm = true
+                    } else {
+                        applySuggestions()
+                    }
                 } label: {
                     Text("按这个额度建预算")
                         .font(.system(size: 13, weight: .semibold))
@@ -678,8 +700,15 @@ struct DiagnosticsView: View {
         .dsCard(radius: DS.Radius.card)
     }
 
-    private func budgetRow(_ item: BudgetSuggestion) -> some View {
-        let suggested = money(item.suggested)
+    /// 已经有预算的分类，这次会被改掉——得先问一句，不能直接覆盖用户手填的数字
+    private var hasBudgetOverwrite: Bool {
+        suggestions.contains { item in
+            guard let current = item.current else { return false }
+            return abs(current - item.suggested) > 0.5
+        }
+    }
+
+    private func budgetRow(_ item: BudgetSuggestion) -> some View {        let suggested = money(item.suggested)
         let current = item.current.map { money($0) } ?? "未设"
         let changed = item.current == nil || abs((item.current ?? 0) - item.suggested) > 0.5
 

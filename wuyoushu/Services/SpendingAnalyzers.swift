@@ -155,6 +155,7 @@ enum SubscriptionDetector {
 
         var groups: [String: [EntrySnapshot]] = [:]
         for entry in entries where entry.isExpense && entry.date >= cutoff {
+            if isExcluded(entry) { continue }
             guard let key = entry.identityKey else { continue }
             groups[key, default: []].append(entry)
         }
@@ -222,6 +223,17 @@ enum SubscriptionDetector {
             }
             return lhs.annualCost > rhs.annualCost
         }
+    }
+
+    private static let excludedKeywords = ["房租", "房贷", "物业", "车位", "押金"]
+
+    /// 房租当然是"每月固定扣一笔"，但它不是订阅。
+    /// 把它算进来，年化总额会瞬间变成几万块，那张卡就没法看了。
+    private static func isExcluded(_ entry: EntrySnapshot) -> Bool {
+        if entry.categoryKey == "housing" { return true }
+        let text = (entry.merchantName ?? "") + " " + (entry.note ?? "")
+        let lowered = text.lowercased()
+        return excludedKeywords.contains { lowered.contains($0) }
     }
 
     /// 本月还没到期、但会扣的钱，用来从"还能花"里先扣掉。

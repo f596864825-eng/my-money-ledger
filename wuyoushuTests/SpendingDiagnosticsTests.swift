@@ -234,6 +234,20 @@ final class SpendingDiagnosticsTests: XCTestCase {
         XCTAssertEqual(detected.first?.annualCost ?? 0, 488, accuracy: 0.001)
     }
 
+    /// 房租每月固定一次、金额一样，但它是居住成本不是订阅；
+    /// 算进「订阅年化」会把那一栏变成几万块。
+    func test_subscription_excludes_rent() {
+        let now = day(2026, 12, 3, 15)
+        let entries = [
+            expense(3500, day(2026, 9, 1), category: "housing", note: "房租"),
+            expense(3500, day(2026, 10, 1), category: "housing", note: "房租"),
+            expense(3500, day(2026, 11, 1), category: "housing", note: "房租")
+        ]
+
+        let detected = SubscriptionDetector.detect(from: entries, now: now, calendar: calendar)
+        XCTAssertTrue(detected.isEmpty)
+    }
+
     func test_reserved_only_counts_due_this_month() {
         let now = day(2026, 12, 3, 15)
         let due = DetectedSubscription(
