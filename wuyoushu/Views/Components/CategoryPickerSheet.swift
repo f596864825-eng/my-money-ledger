@@ -200,7 +200,8 @@ struct CategoryPickerSheet: View {
                     .fill(isSelected ? Color.brandPrimary500.opacity(0.18) : Color.appPillBackground)
                     .frame(width: 44, height: 44)
 
-                CategoryIconView(key: sub.key, emoji: sub.emoji, size: 18, onLightBackground: true)
+                // 这个圆的底色跟随皮肤（深色下是深底），所以图标颜色也跟着皮肤走
+                CategoryIconView(key: sub.key, emoji: sub.emoji, size: 18)
             }
             .overlay(
                 Circle()

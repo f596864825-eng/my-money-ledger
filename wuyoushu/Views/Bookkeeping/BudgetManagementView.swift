@@ -62,8 +62,9 @@ struct BudgetManagementView: View {
                         ForEach(viewModel.budgetEntries, id: \.categoryKey) { entry in
                             if let cat = BookkeepingCategory.find(key: entry.categoryKey) {
                                 warmBudgetRow(
+                                    categoryKey: cat.key,
                                     emoji: cat.emoji,
-                                    name: cat.name,
+                                    name: cat.localizedName,
                                     color: cat.color,
                                     spent: entry.spent,
                                     budget: entry.budget
@@ -190,7 +191,14 @@ struct BudgetManagementView: View {
 
     // MARK: - Warm Budget Row
 
-    private func warmBudgetRow(emoji: String, name: String, color: Color, spent: Double, budget: Double) -> some View {
+    private func warmBudgetRow(
+        categoryKey: String,
+        emoji: String,
+        name: String,
+        color: Color,
+        spent: Double,
+        budget: Double
+    ) -> some View {
         let progress = budget > 0 ? min(spent / budget, 1.0) : 0.0
         let barColor: Color = {
             let ratio = budget > 0 ? spent / budget : 0
@@ -201,8 +209,7 @@ struct BudgetManagementView: View {
 
         return VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Text(emoji)
-                    .font(.system(size: 18))
+                CategoryIconView(key: categoryKey, emoji: emoji, size: 17)
                     .frame(width: 36, height: 36)
                     .background(Color.appPillBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

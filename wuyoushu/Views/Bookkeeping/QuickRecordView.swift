@@ -204,6 +204,8 @@ struct QuickRecordView: View {
                     .frame(maxHeight: .infinity)
                 }
 
+                subcategoryBar
+
                 // Amount display area
                 amountDisplayBar
                     .padding(.horizontal, contentHorizontalPadding)
@@ -309,6 +311,67 @@ struct QuickRecordView: View {
     }
 
     // MARK: - Type Toggle (支出 / 收入 / 转账)
+
+    /// 选了带二级的分类时，网格下面浮一条二级胶囊。
+    /// 一木就是这种两级结构：一级定大类，二级才说清这笔钱具体花在哪。
+    /// 不选也允许——「餐饮」直接记一笔午餐很常见，不必强制。
+    @ViewBuilder
+    private var subcategoryBar: some View {
+        if !isTransfer,
+           let parent = currentCategories.first(where: { $0.key == selectedCategory }),
+           !parent.subcategories.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    subcategoryChip(title: "全部", key: nil)
+
+                    ForEach(parent.subcategories) { sub in
+                        subcategoryChip(
+                            title: sub.localizedName,
+                            key: sub.key,
+                            emoji: sub.emoji,
+                            iconKey: sub.key
+                        )
+                    }
+                }
+                .padding(.horizontal, contentHorizontalPadding)
+            }
+            .frame(height: 32)
+            .padding(.bottom, 2)
+        }
+    }
+
+    private func subcategoryChip(
+        title: String,
+        key: String?,
+        emoji: String = "",
+        iconKey: String? = nil
+    ) -> some View {
+        let isOn = selectedSubcategory == key
+
+        return Button {
+            Haptics.selection()
+            selectedSubcategory = key
+        } label: {
+            HStack(spacing: 4) {
+                if let iconKey {
+                    CategoryIconView(key: iconKey, emoji: emoji, size: 11, onLightBackground: true)
+                }
+                Text(title)
+                    .font(.system(size: 11.5, weight: isOn ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isOn ? Color.brandPrimary600 : Color.textSecondary)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(
+                Capsule().fill(isOn ? Color.brandPrimary500.opacity(0.16) : Color.appPillBackground)
+            )
+            .overlay(
+                Capsule().stroke(isOn ? Color.brandPrimary500.opacity(0.55) : Color.clear, lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(.plain)
+    }
 
     private var typeToggleSection: some View {
         DSSegmentedControl(
