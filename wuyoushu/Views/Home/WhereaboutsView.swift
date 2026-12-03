@@ -491,7 +491,7 @@ struct WhereaboutsView: View {
 
     @ViewBuilder
     private var creditCardLine: some View {
-        let owed = accountStore.accounts.creditCards.reduce(0.0) { $0 + $1.owed }
+        let owed = accountStore.accounts.totalDebt
         if owed > 0 {
             HStack(spacing: 8) {
                 Image(systemName: "creditcard.fill")

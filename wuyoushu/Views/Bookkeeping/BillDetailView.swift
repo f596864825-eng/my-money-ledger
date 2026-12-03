@@ -331,17 +331,9 @@ struct BillDetailView: View {
     }
 
     private var fundAccountOptions: [PaymentMethod] {
-        var seen = Set<String>()
-        var list: [PaymentMethod] = []
-        let cards = MoneyAccountStore.shared.accounts.creditCards
         // 明细页这里必须给全量（微信·卡 / 支付宝·卡 都列出来），
         // 否则改一笔账时根本选不到「微信里的那张卡」。
-        let all = PaymentMethod.selectablePlatforms.flatMap { PaymentMethod.sources(for: $0, cards: cards) }
-        for method in all where !seen.contains(method.storageKey) {
-            seen.insert(method.storageKey)
-            list.append(method)
-        }
-        return list
+        PaymentMethod.options(cards: MoneyAccountStore.shared.accounts.creditCards)
     }
 
     /// 当前值不在可选项里时，返回它的展示信息，用来占住 Picker 的那一行

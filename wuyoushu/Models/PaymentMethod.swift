@@ -194,7 +194,11 @@ struct PaymentMethod: Hashable {
 
     func matchedCard() -> CreditCard? {
         guard tool == .credit || tool == .debit, let last4 else { return nil }
-        return MoneyAccountStore.shared.accounts.creditCards.first { $0.last4 == last4 }
+        let cards = MoneyAccountStore.shared.accounts.creditCards
+        // 优先按类型匹配：极端情况下储蓄卡和信用卡可能撞尾号
+        let expected: BankCardKind = tool == .debit ? .debit : .credit
+        return cards.first { $0.last4 == last4 && $0.kind == expected }
+            ?? cards.first { $0.last4 == last4 }
     }
 
     // MARK: - 统计分组
@@ -227,16 +231,13 @@ struct PaymentMethod: Hashable {
 
     /// 记账时平铺展示的全部选项（账单详情里的下拉菜单用）。
     static func options(cards: [CreditCard]) -> [PaymentMethod] {
-        var list: [PaymentMethod] = [
-            PaymentMethod(platform: .wechat, tool: .balance),
-            PaymentMethod(platform: .alipay, tool: .balance),
-            PaymentMethod(platform: .alipay, tool: .huabei)
-        ]
-        for card in cards {
-            list.append(PaymentMethod(platform: .bank, tool: .credit, last4: card.last4))
+        var seen = Set<String>()
+        var list: [PaymentMethod] = []
+        let all = selectablePlatforms.flatMap { sources(for: $0, cards: cards) }
+        for method in all where !seen.contains(method.storageKey) {
+            seen.insert(method.storageKey)
+            list.append(method)
         }
-        list.append(PaymentMethod(platform: .bank, tool: .debit))
-        list.append(PaymentMethod(platform: .cash, tool: .cash))
         return list
     }
 
@@ -251,28 +252,32 @@ struct PaymentMethod: Hashable {
     /// 所以平台下面必须把每张卡都列出来，而不是只给一个抽象的「信用卡 / 储蓄卡」。
     static func sources(for platform: PaymentPlatform, cards: [CreditCard]) -> [PaymentMethod] {
         switch platform {
-        case .wechat:
-            var list = [PaymentMethod(platform: .wechat, tool: .balance)]
-            for card in cards {
-                list.append(PaymentMethod(platform: .wechat, tool: .credit, last4: card.last4))
+        case .wechat, .alipay:
+            var list: [PaymentMethod] = [PaymentMethod(platform: platform, tool: .balance)]
+            if platform == .alipay {
+                list.append(PaymentMethod(platform: .alipay, tool: .huabei))
             }
-            list.append(PaymentMethod(platform: .wechat, tool: .debit))
-            return list
-
-        case .alipay:
-            var list = [
-                PaymentMethod(platform: .alipay, tool: .balance),
-                PaymentMethod(platform: .alipay, tool: .huabei)
-            ]
             for card in cards {
-                list.append(PaymentMethod(platform: .alipay, tool: .credit, last4: card.last4))
+                let tool: PaymentTool = card.kind == .debit ? .debit : .credit
+                list.append(PaymentMethod(platform: platform, tool: tool, last4: card.last4))
             }
-            list.append(PaymentMethod(platform: .alipay, tool: .debit))
+            // 一张储蓄卡都没录时，留一条笼统的「储蓄卡」，至少能记「是储蓄卡付的」
+            if !cards.contains(where: { $0.kind == .debit }) {
+                list.append(PaymentMethod(platform: platform, tool: .debit))
+            }
             return list
 
         case .bank:
-            var list = cards.map { PaymentMethod(platform: .bank, tool: .credit, last4: $0.last4) }
-            list.append(PaymentMethod(platform: .bank, tool: .debit))
+            var list = cards.map { card in
+                PaymentMethod(
+                    platform: .bank,
+                    tool: card.kind == .debit ? .debit : .credit,
+                    last4: card.last4
+                )
+            }
+            if !cards.contains(where: { $0.kind == .debit }) {
+                list.append(PaymentMethod(platform: .bank, tool: .debit))
+            }
             return list
 
         case .cash:

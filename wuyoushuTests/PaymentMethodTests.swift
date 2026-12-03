@@ -469,4 +469,73 @@ final class PaymentMethodTests: XCTestCase {
         let balance = AlipayTransactionParser.parse(text: "支付宝\n-20.00\n付款方式 余额宝\n交易成功")
         XCTAssertEqual(balance.first?.fundName, "alipay|balance")
     }
+
+    // MARK: - 储蓄卡（要能录银行名 + 卡号）
+
+    /// 老备份里没有 kind 字段，必须还能读成信用卡，不能整张卡解不出来。
+    func test_legacy_card_decodes_as_credit() throws {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","name":"招行信用卡","limit":10000,"owed":3800,"repaymentDay":8,"last4":"1234"}
+        """
+        let card = try JSONDecoder().decode(CreditCard.self, from: Data(json.utf8))
+        XCTAssertEqual(card.kind, .credit)
+        XCTAssertEqual(card.last4, "1234")
+        XCTAssertEqual(card.owed, 3800, accuracy: 0.001)
+    }
+
+    /// 储蓄卡不是负债，不能混进欠款里。
+    func test_saving_card_is_not_counted_as_debt() {
+        var accounts = MoneyAccounts()
+        accounts.creditCards = [
+            CreditCard(name: "招行信用卡", owed: 1200, last4: "1111", kind: .credit),
+            CreditCard(name: "招商银行", owed: 0, last4: "2222", kind: .debit)
+        ]
+
+        XCTAssertEqual(accounts.totalDebt, 1200, accuracy: 0.001)
+        XCTAssertEqual(accounts.liabilityCards.count, 1)
+        XCTAssertEqual(accounts.debitCards.count, 1)
+    }
+
+    /// 录了储蓄卡以后，微信里要能选到「招商银行(1234)」这一条。
+    func test_wechat_sources_include_saving_card_with_last4() {
+        let cards = [CreditCard(name: "招商银行", last4: "6222", kind: .debit)]
+        let keys = PaymentMethod.sources(for: .wechat, cards: cards).map { $0.storageKey }
+
+        XCTAssertTrue(keys.contains("wechat|debit|6222"))
+        // 已经有具体储蓄卡了，就不该再挂一条笼统的「储蓄卡」
+        XCTAssertFalse(keys.contains("wechat|debit"))
+    }
+
+    /// 一张储蓄卡都没录时，仍留一条笼统项兜底。
+    func test_wechat_sources_keep_generic_debit_when_no_card() {
+        let keys = PaymentMethod.sources(for: .wechat, cards: []).map { $0.storageKey }
+        XCTAssertTrue(keys.contains("wechat|debit"))
+    }
+
+    /// 有银行名时显示「招商银行(6222)」，不能只剩一个「储蓄卡」。
+    func test_saving_card_shows_bank_name() {
+        let method = PaymentMethod(platform: .wechat, tool: .debit, last4: "6222")
+        XCTAssertEqual(method.toolTitle(cardName: "招商银行"), "招商银行(6222)")
+        XCTAssertEqual(method.title(cardName: "招商银行"), "微信·招商银行(6222)")
+        // 没录这张卡时也不能空着
+        XCTAssertEqual(method.toolTitle(cardName: nil), "储蓄卡(6222)")
+    }
+
+    /// 同一张储蓄卡在微信、支付宝里是两条来源，但统计时是同一张卡。
+    func test_saving_card_merges_across_platforms_in_stats() {
+        let wechat = PaymentMethod(platform: .wechat, tool: .debit, last4: "6222")
+        let alipay = PaymentMethod(platform: .alipay, tool: .debit, last4: "6222")
+
+        XCTAssertNotEqual(wechat.storageKey, alipay.storageKey)
+        XCTAssertEqual(wechat.groupKey, alipay.groupKey)
+
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 30, fundAccountKey: wechat.storageKey),
+            .init(amount: 20, fundAccountKey: alipay.storageKey)
+        ], cardNames: ["6222": "招商银行"])
+
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.title, "招商银行(6222)")
+        XCTAssertEqual(rows.first?.amount ?? 0, 50, accuracy: 0.001)
+    }
 }

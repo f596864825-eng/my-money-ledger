@@ -13,7 +13,7 @@ struct FinanceOverviewView: View {
 
     private enum HomeSheet: Identifiable {
         case account(MoneyAccountKind)
-        case card(CreditCard?)
+        case card(CreditCard?, BankCardKind)
         case backup
         case history
         case whereabouts
@@ -23,7 +23,7 @@ struct FinanceOverviewView: View {
         var id: String {
             switch self {
             case .account(let kind): return "account-\(kind.rawValue)"
-            case .card(let card): return "card-\(card?.id.uuidString ?? "new")"
+            case .card(let card, let kind): return "card-\(card?.id.uuidString ?? "new")-\(kind.rawValue)"
             case .backup: return "backup"
             case .history: return "history"
             case .whereabouts: return "whereabouts"
@@ -65,6 +65,7 @@ struct FinanceOverviewView: View {
                     paymentMethodsEntry
                     balanceSection
                     creditCardSection
+                    debitCardSection
                     cumulativeCard
                 }
                 .padding(.horizontal, pagePadding)
@@ -97,8 +98,8 @@ struct FinanceOverviewView: View {
             switch sheet {
             case .account(let kind):
                 AccountBalanceEditorView(kind: kind)
-            case .card(let card):
-                CreditCardEditorView(card: card)
+            case .card(let card, let kind):
+                CreditCardEditorView(card: card, initialKind: kind)
             case .backup:
                 NavigationView {
                     MoneyBackupView()
@@ -592,13 +593,13 @@ struct FinanceOverviewView: View {
     private var creditCardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(title: "信用卡 / 花呗", systemImage: "creditcard", action: {
-                activeSheet = .card(nil)
+                activeSheet = .card(nil, .credit)
             })
 
-            if vm.accounts.creditCards.isEmpty {
+            if vm.accounts.liabilityCards.isEmpty {
                 emptyCard
             } else {
-                ForEach(vm.accounts.creditCards) { card in
+                ForEach(vm.accounts.liabilityCards) { card in
                     creditCardRow(card)
                 }
             }
@@ -606,10 +607,95 @@ struct FinanceOverviewView: View {
         .padding(.top, 4)
     }
 
+    // MARK: - 储蓄卡（买单时能精确到「微信里的哪张」）
+
+    private var debitCardSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(title: "储蓄卡", systemImage: "building.columns", action: {
+                activeSheet = .card(nil, .debit)
+            })
+
+            if vm.accounts.debitCards.isEmpty {
+                emptyDebitCard
+            } else {
+                ForEach(vm.accounts.debitCards) { card in
+                    debitCardRow(card)
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func debitCardRow(_ card: CreditCard) -> some View {
+        Button {
+            Haptics.selection()
+            activeSheet = .card(card, .debit)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "building.columns.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary600)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.name)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color.textPrimary)
+                    Text(card.last4 == nil ? "没填卡号，截图识别对不上" : "尾号 \(card.last4 ?? "")")
+                        .font(.system(size: 11))
+                        .foregroundStyle(card.last4 == nil ? Color.semanticWarning : Color.textTertiary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.textTertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dsCard(radius: DS.Radius.group)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
+    private var emptyDebitCard: some View {
+        Button {
+            Haptics.selection()
+            activeSheet = .card(nil, .debit)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary500)
+                Text("添加储蓄卡，买单时能直接选「微信·招商银行(1234)」")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.textSecondary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: DS.Radius.group, style: .continuous)
+                    .fill(Color.appCardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.Radius.group, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    .foregroundStyle(Color.borderSoft)
+            )
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
     private func creditCardRow(_ card: CreditCard) -> some View {
         Button {
             Haptics.selection()
-            activeSheet = .card(card)
+            activeSheet = .card(card, card.kind)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -651,7 +737,7 @@ struct FinanceOverviewView: View {
     private var emptyCard: some View {
         Button {
             Haptics.selection()
-            activeSheet = .card(nil)
+            activeSheet = .card(nil, .credit)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill")

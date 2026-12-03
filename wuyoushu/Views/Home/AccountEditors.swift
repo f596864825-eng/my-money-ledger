@@ -70,11 +70,18 @@ struct AccountBalanceEditorView: View {
     }
 }
 
-/// 新增 / 编辑信用卡，含还款操作
+/// 新增 / 编辑信用卡或储蓄卡，含还款操作
 struct CreditCardEditorView: View {
     let card: CreditCard?
+    /// 新增时预选的类型：从「信用卡」入口进来是 credit，从「储蓄卡」入口进来是 debit
+    let initialKind: BankCardKind
     @ObservedObject private var store = MoneyAccountStore.shared
     @Environment(\.dismiss) private var dismiss
+
+    init(card: CreditCard?, initialKind: BankCardKind = .credit) {
+        self.card = card
+        self.initialKind = initialKind
+    }
 
     @State private var name: String = ""
     @State private var limitText: String = ""
@@ -82,10 +89,20 @@ struct CreditCardEditorView: View {
     @State private var repaymentDay: Int = 1
     @State private var repayText: String = ""
     @State private var chargeText: String = ""
-    @State private var last4: String = ""
+    /// 用户输入的完整卡号（或只输后四位），保存时只留后四位
+    @State private var cardNumber: String = ""
+    @State private var kind: BankCardKind = .credit
     @State private var showDeleteConfirm = false
 
     private var isEditing: Bool { card != nil }
+    private var isDebit: Bool { kind == .debit }
+
+    /// 输入了 4 位以上时，提示会存下哪四位
+    private var last4Preview: String? {
+        let digits = cardNumber.filter { $0.isNumber }
+        guard digits.count >= 4 else { return nil }
+        return String(digits.suffix(4))
+    }
 
     /// 从存储里取这张卡的最新状态，避免用打开页面时的旧值做累加。
     private var liveCard: CreditCard? {
@@ -96,48 +113,71 @@ struct CreditCardEditorView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section(header: Text("卡片信息"), footer: Text("「卡号后四位」填了以后，微信/支付宝账单截图里出现这张卡，就能自动认出来是哪张。")) {
-                    TextField("名称，如 招行信用卡", text: $name)
-                    HStack {
-                        Text("额度")
-                        Spacer()
-                        TextField("0.00", text: $limitText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 120)
+                Section(
+                    header: Text("卡片信息"),
+                    footer: Text(isDebit
+                        ? "储蓄卡只用来认付款来源，不计入欠款。卡号填完整的也行，只保存后四位。"
+                        : "卡号填了以后，微信/支付宝账单截图里出现这张卡，就能自动认出是哪张。卡号填完整的也行，只保存后四位。")
+                ) {
+                    Picker("类型", selection: $kind) {
+                        ForEach(BankCardKind.allCases) { item in
+                            Text(item.displayName).tag(item)
+                        }
                     }
+                    .pickerStyle(.segmented)
+
+                    TextField(isDebit ? "银行名，如 招商银行" : "名称，如 招行信用卡", text: $name)
+
                     HStack {
-                        Text("当前欠款")
+                        Text("卡号")
                         Spacer()
-                        TextField("0.00", text: $owedText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 120)
-                    }
-                    HStack {
-                        Text("卡号后四位")
-                        Spacer()
-                        TextField("如 1234", text: $last4)
+                        TextField("完整卡号或后四位", text: $cardNumber)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
-                            .frame(width: 100)
-                            .onChange(of: last4) { value in
-                                // 只留数字，最多 4 位
-                                let digits = String(value.filter { $0.isNumber }.prefix(4))
-                                if digits != value { last4 = digits }
+                            .onChange(of: cardNumber) { value in
+                                // 只留数字，最多 19 位（完整卡号长度）
+                                let digits = String(value.filter { $0.isNumber }.prefix(19))
+                                if digits != value { cardNumber = digits }
                             }
                     }
-                    Stepper(value: $repaymentDay, in: 1...31) {
+                    if let last4Preview, cardNumber.count > 4 {
                         HStack {
-                            Text("每月还款日")
                             Spacer()
-                            Text("\(repaymentDay) 日")
-                                .foregroundStyle(Color.textSecondary)
+                            Text("只保存尾号 \(last4Preview)")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color.textTertiary)
+                        }
+                    }
+
+                    if !isDebit {
+                        HStack {
+                            Text("额度")
+                            Spacer()
+                            TextField("0.00", text: $limitText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 120)
+                        }
+                        HStack {
+                            Text("当前欠款")
+                            Spacer()
+                            TextField("0.00", text: $owedText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 120)
+                        }
+                        Stepper(value: $repaymentDay, in: 1...31) {
+                            HStack {
+                                Text("每月还款日")
+                                Spacer()
+                                Text("\(repaymentDay) 日")
+                                    .foregroundStyle(Color.textSecondary)
+                            }
                         }
                     }
                 }
 
-                if isEditing {
+                if isEditing, !isDebit {
                     Section(header: Text("快速还款"), footer: Text("输入本次还款金额，欠款会立即减少，并同步到首页净资产。")) {
                         HStack {
                             Text("还款金额")
@@ -196,10 +236,13 @@ struct CreditCardEditorView: View {
             .onAppear {
                 if let card {
                     name = card.name
+                    kind = card.kind
                     limitText = card.limit == 0 ? "" : String(format: "%.2f", card.limit)
                     owedText = card.owed == 0 ? "" : String(format: "%.2f", card.owed)
                     repaymentDay = card.repaymentDay
-                    last4 = card.last4 ?? ""
+                    cardNumber = card.last4 ?? ""
+                } else {
+                    kind = initialKind
                 }
             }
             .alert("确认删除", isPresented: $showDeleteConfirm) {
@@ -209,7 +252,9 @@ struct CreditCardEditorView: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("删除后这张卡的欠款不再计入净资产，账单记录不受影响。")
+                Text(isDebit
+                     ? "删除后买单时选不到这张卡，已记的账单不受影响。"
+                     : "删除后这张卡的欠款不再计入净资产，账单记录不受影响。")
             }
         }
     }
@@ -248,13 +293,20 @@ struct CreditCardEditorView: View {
             ? (liveCard?.owed ?? 0)
             : (AccountBalanceEditorView.parseMoney(trimmedOwed) ?? liveCard?.owed ?? 0)
 
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = trimmedName.isEmpty
+            ? (isDebit ? "储蓄卡" : "信用卡")
+            : trimmedName
+
         let newCard = CreditCard(
             id: card?.id ?? UUID(),
-            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "信用卡" : name,
-            limit: max(limit, 0),
-            owed: max(owed, 0),
+            name: resolvedName,
+            // 储蓄卡不是负债，额度和欠款一律按 0 存，免得混进净资产
+            limit: isDebit ? 0 : max(limit, 0),
+            owed: isDebit ? 0 : max(owed, 0),
             repaymentDay: repaymentDay,
-            last4: last4.isEmpty ? nil : last4
+            last4: last4Preview,
+            kind: kind
         )
         if isEditing {
             store.updateCreditCard(newCard)

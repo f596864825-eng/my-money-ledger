@@ -51,16 +51,42 @@ enum MoneyAccountKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 一张信用卡 / 花呗的记录
+/// 一张卡是信用卡还是储蓄卡。
+/// 付款来源要精确到「微信里哪张卡」，储蓄卡也得能录入、能带银行名和尾号，
+/// 但它不是负债，不参与欠款和净资产扣减。
+enum BankCardKind: String, Codable, CaseIterable, Identifiable {
+    case credit
+    case debit
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .credit: return "信用卡"
+        case .debit: return "储蓄卡"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .credit: return "creditcard.fill"
+        case .debit: return "building.columns.fill"
+        }
+    }
+}
+
+/// 一张信用卡 / 储蓄卡 / 花呗的记录
 struct CreditCard: Codable, Identifiable, Hashable {
     var id: UUID
     var name: String
-    var limit: Double          // 额度
-    var owed: Double           // 当前欠款
-    var repaymentDay: Int      // 每月还款日 1-31
+    var limit: Double          // 额度（储蓄卡不用）
+    var owed: Double           // 当前欠款（储蓄卡恒为 0）
+    var repaymentDay: Int      // 每月还款日 1-31（储蓄卡不用）
     var note: String?
     /// 卡号后四位。截图识别靠它认出「这笔是哪张卡刷的」，没有也不影响其他功能。
     var last4: String?
+    /// 信用卡 / 储蓄卡。老数据没有这个字段，一律按信用卡读。
+    var kind: BankCardKind
 
     init(
         id: UUID = UUID(),
@@ -69,7 +95,8 @@ struct CreditCard: Codable, Identifiable, Hashable {
         owed: Double = 0,
         repaymentDay: Int = 1,
         note: String? = nil,
-        last4: String? = nil
+        last4: String? = nil,
+        kind: BankCardKind = .credit
     ) {
         self.id = id
         self.name = name
@@ -78,7 +105,10 @@ struct CreditCard: Codable, Identifiable, Hashable {
         self.repaymentDay = min(max(repaymentDay, 1), 31)
         self.note = note
         self.last4 = PaymentMethod.normalizedLast4(last4)
+        self.kind = kind
     }
+
+    var isDebit: Bool { kind == .debit }
 
     var availableLimit: Double {
         max(limit - owed, 0)
@@ -90,7 +120,7 @@ struct CreditCard: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, limit, owed, repaymentDay, note, last4
+        case id, name, limit, owed, repaymentDay, note, last4, kind
     }
 
     /// 合成的解码不会走 init，这里补一次还款日的范围修正，
@@ -106,6 +136,13 @@ struct CreditCard: Codable, Identifiable, Hashable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
         // 老备份里没有 last4，缺了就当没填，不要因此让整张卡解不出来
         last4 = PaymentMethod.normalizedLast4(try c.decodeIfPresent(String.self, forKey: .last4))
+        // 老备份里也没有 kind，那时候只有信用卡
+        if let decoded = try? c.decodeIfPresent(BankCardKind.self, forKey: .kind),
+           let value = decoded {
+            kind = value
+        } else {
+            kind = .credit
+        }
     }
 }
 
@@ -165,9 +202,21 @@ struct MoneyAccounts: Codable {
             .reduce(0) { $0 + (assetBalances[$1] ?? 0) }
     }
 
-    /// 信用卡 + 花呗总欠款
+    /// 信用卡 + 花呗总欠款（储蓄卡不是负债，不能算进来）
     var totalDebt: Double {
-        creditCards.reduce(0) { $0 + $1.owed }
+        creditCards
+            .filter { $0.kind == .credit }
+            .reduce(0) { $0 + $1.owed }
+    }
+
+    /// 卡片清单里的信用卡
+    var liabilityCards: [CreditCard] {
+        creditCards.filter { $0.kind == .credit }
+    }
+
+    /// 卡片清单里的储蓄卡（只用来识别付款来源，不算欠款）
+    var debitCards: [CreditCard] {
+        creditCards.filter { $0.kind == .debit }
     }
 
     /// 资产账户合计（不含负债）
