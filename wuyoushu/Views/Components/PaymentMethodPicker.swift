@@ -1,17 +1,33 @@
 import SwiftUI
 
-/// 付款方式选择器：一屏平铺，点一下就选完，不分两步。
-/// 选项来自「微信零钱 / 支付宝余额 / 花呗 / 每张信用卡 / 储蓄卡 / 现金」。
+/// 付款来源选择器：先选「钱从哪个 App 出去」，再选「这个 App 里的哪张卡」。
+///
+/// 之前的平铺版本只给一条「招行信用卡(1234)」，看不出是微信付的还是支付宝付的；
+/// 而微信里能选的卡也只有信用卡，储蓄卡没有落点。这里按平台分开：
+///
+///     微信 → 零钱 / 招行储蓄卡(1234) / 中信信用卡(5678) / 储蓄卡
+///     支付宝 → 余额 / 花呗 / 招行储蓄卡(1234) / 中信信用卡(5678) / 储蓄卡
+///     银行卡 → 招行信用卡(1234) / 储蓄卡
+///     现金 → 现金
 struct PaymentMethodPickerSheet: View {
     @Binding var selectedKey: String?
     @ObservedObject private var store = MoneyAccountStore.shared
     @Environment(\.dismiss) private var dismiss
 
-    /// 选中的付款方式，点哪个就立刻回写并关闭
-    private var options: [PaymentMethod] {
+    @State private var platform: PaymentPlatform
+
+    init(selectedKey: Binding<String?>) {
+        _selectedKey = selectedKey
+        let initial = PaymentMethod.fromStorage(selectedKey.wrappedValue)?.platform ?? .wechat
+        _platform = State(initialValue: initial)
+    }
+
+    private var cards: [CreditCard] { store.accounts.creditCards }
+
+    private var sources: [PaymentMethod] {
         var seen = Set<String>()
         var list: [PaymentMethod] = []
-        for method in PaymentMethod.options(cards: store.accounts.creditCards) where !seen.contains(method.storageKey) {
+        for method in PaymentMethod.sources(for: platform, cards: cards) where !seen.contains(method.storageKey) {
             seen.insert(method.storageKey)
             list.append(method)
         }
@@ -19,44 +35,55 @@ struct PaymentMethodPickerSheet: View {
     }
 
     private var missingLast4Count: Int {
-        PaymentMethod.cardsMissingLast4(store.accounts.creditCards).count
+        PaymentMethod.cardsMissingLast4(cards).count
     }
 
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("这笔钱从哪儿出的？")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.textSecondary)
-                        .padding(.horizontal, 2)
+            VStack(spacing: 0) {
+                platformBar
+                Divider().background(Color.borderSoft)
 
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 150), spacing: 10)],
-                        spacing: 10
-                    ) {
-                        ForEach(options, id: \.storageKey) { method in
-                            cell(
-                                emoji: method.emoji,
-                                title: method.resolvedTitle(),
-                                key: method.storageKey
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(questionText)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.textSecondary)
+                            .padding(.horizontal, 2)
+                            .padding(.top, 4)
+
+                        VStack(spacing: 0) {
+                            ForEach(Array(sources.enumerated()), id: \.element.storageKey) { index, method in
+                                sourceRow(method)
+                                if index != sources.count - 1 {
+                                    Divider()
+                                        .background(Color.borderSoft)
+                                        .padding(.leading, 52)
+                                }
+                            }
+                        }
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.appCardBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.borderSoft, lineWidth: 0.8)
+                        )
+
+                        clearRow
+
+                        if missingLast4Count > 0 {
+                            hint(
+                                "有 \(missingLast4Count) 张卡还没填尾号，截图识别时分不出是哪张。到首页点开那张卡，把「卡号后四位」补上就行。"
                             )
                         }
-                        cell(emoji: "➖", title: "不记付款方式", key: nil)
                     }
-
-                    if missingLast4Count > 0 {
-                        Text("有 \(missingLast4Count) 张卡还没填尾号，截图识别时对不上。到首页点那张卡，「卡号后四位」填一下就好了。")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.textTertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 2)
-                    }
+                    .padding(16)
                 }
-                .padding(16)
             }
             .background(Color.appPageBackground.ignoresSafeArea())
-            .navigationTitle("付款方式")
+            .navigationTitle("付款来源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -66,39 +93,153 @@ struct PaymentMethodPickerSheet: View {
         }
     }
 
-    private func cell(emoji: String, title: String, key: String?) -> some View {
-        let isSelected = (selectedKey ?? "") == (key ?? "")
+    // MARK: - 平台切换
+
+    private var platformBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(PaymentMethod.selectablePlatforms, id: \.self) { item in
+                    platformChip(item)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+
+    private func platformChip(_ item: PaymentPlatform) -> some View {
+        let isOn = item == platform
+        return Button {
+            guard !isOn else { return }
+            Haptics.selection()
+            withAnimation(.easeInOut(duration: 0.16)) {
+                platform = item
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(item.emoji)
+                    .font(.system(size: 13))
+                Text(item.displayName)
+                    .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+            }
+            .foregroundStyle(isOn ? Color.white : Color.textSecondary)
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .background(
+                Capsule().fill(isOn ? Color.brandPrimary500 : Color.appCardBackground)
+            )
+            .overlay(
+                Capsule().stroke(isOn ? Color.clear : Color.borderSoft, lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.95))
+    }
+
+    // MARK: - 来源行
+
+    private func sourceRow(_ method: PaymentMethod) -> some View {
+        let isSelected = selectedKey == method.storageKey
+        let title = method.toolTitle(cardName: method.last4.flatMap { last4 in
+            cards.first { $0.last4 == last4 }?.name
+        })
+
         return Button {
             Haptics.selection()
-            selectedKey = key
+            selectedKey = method.storageKey
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Text(method.emoji)
+                    .font(.system(size: 16))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.appPillBackground))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(Color.textPrimary)
+                        .lineLimit(1)
+
+                    if let subtitle = subtitleText(method) {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Color.brandPrimary500)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
+    private func subtitleText(_ method: PaymentMethod) -> String? {
+        switch method.tool {
+        case .balance:
+            return platform == .wechat ? "微信钱包里的钱" : "支付宝里的钱"
+        case .huabei:
+            return "这个月花、下个月还"
+        case .credit:
+            return method.last4 == nil ? "还没填尾号" : nil
+        case .debit:
+            return method.last4 == nil ? "不分具体哪张储蓄卡" : nil
+        case .cash:
+            return nil
+        }
+    }
+
+    private var clearRow: some View {
+        Button {
+            Haptics.selection()
+            selectedKey = nil
             dismiss()
         } label: {
             HStack(spacing: 8) {
-                Text(emoji)
-                    .font(.system(size: 16))
-                Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.white : Color.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.white)
-                }
+                Image(systemName: "minus.circle")
+                    .font(.system(size: 14))
+                Text("不记付款方式")
+                    .font(.system(size: 13))
+                Spacer()
             }
-            .padding(.horizontal, 12)
+            .foregroundStyle(Color.textTertiary)
+            .padding(.horizontal, 14)
             .frame(height: 44)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? Color.brandPrimary500 : Color.appCardBackground)
+                    .fill(Color.appCardBackground)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(isSelected ? Color.clear : Color.borderSoft, lineWidth: 0.8)
+                    .stroke(Color.borderSoft, lineWidth: 0.8)
             )
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.97))
+        .buttonStyle(PressableButtonStyle(scale: 0.98))
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Color.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 2)
+    }
+
+    private var questionText: String {
+        switch platform {
+        case .wechat: return "这笔钱是用微信里的哪张卡付的？"
+        case .alipay: return "这笔钱是用支付宝里的哪个付的？"
+        case .bank: return "这笔钱是直接刷的哪张卡？"
+        case .cash: return "现金支付"
+        }
     }
 }

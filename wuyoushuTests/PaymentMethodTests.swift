@@ -341,4 +341,76 @@ final class PaymentMethodTests: XCTestCase {
         XCTAssertEqual(second.first?.title, "招行信用卡(1234)")
         XCTAssertEqual(first.first?.amount ?? 0, 30, accuracy: 0.001)
     }
+
+    // MARK: - 平台内选卡（「微信里的哪张卡」）
+
+    /// 微信里必须能选到每一张卡，而不是只给一个抽象的「信用卡」。
+    func test_wechat_sources_list_every_card() {
+        let cards = [
+            CreditCard(name: "招行信用卡", last4: "1234"),
+            CreditCard(name: "中信信用卡", last4: "5678")
+        ]
+        let sources = PaymentMethod.sources(for: .wechat, cards: cards).map { $0.storageKey }
+
+        XCTAssertTrue(sources.contains("wechat|balance"), "微信要有零钱")
+        XCTAssertTrue(sources.contains("wechat|credit|1234"))
+        XCTAssertTrue(sources.contains("wechat|credit|5678"))
+        XCTAssertTrue(sources.contains("wechat|debit"), "储蓄卡也要有一个落点")
+    }
+
+    /// 支付宝里除了余额、花呗，也要能选到同一批卡。
+    func test_alipay_sources_include_balance_huabei_and_cards() {
+        let cards = [CreditCard(name: "招行信用卡", last4: "1234")]
+        let sources = PaymentMethod.sources(for: .alipay, cards: cards).map { $0.storageKey }
+
+        XCTAssertTrue(sources.contains("alipay|balance"))
+        XCTAssertTrue(sources.contains("alipay|huabei"))
+        XCTAssertTrue(sources.contains("alipay|credit|1234"))
+        XCTAssertTrue(sources.contains("alipay|debit"))
+    }
+
+    /// 同一个尾号，微信和支付宝是两条不同的付款来源，不能合并。
+    func test_same_card_in_wechat_and_alipay_are_different_sources() {
+        let wechat = PaymentMethod(platform: .wechat, tool: .credit, last4: "1234")
+        let alipay = PaymentMethod(platform: .alipay, tool: .credit, last4: "1234")
+
+        XCTAssertNotEqual(wechat.storageKey, alipay.storageKey)
+        XCTAssertEqual(wechat.storageKey, "wechat|credit|1234")
+        XCTAssertEqual(alipay.storageKey, "alipay|credit|1234")
+        // 但统计时是同一张卡，要并成一行
+        XCTAssertEqual(wechat.groupKey, alipay.groupKey)
+    }
+
+    /// 笼统的「微信·储蓄卡」和「支付宝·储蓄卡」说不清是不是同一张，必须分开统计。
+    func test_generic_debit_is_split_by_platform() {
+        let wechat = PaymentMethod(platform: .wechat, tool: .debit)
+        let alipay = PaymentMethod(platform: .alipay, tool: .debit)
+
+        XCTAssertNotEqual(wechat.groupKey, alipay.groupKey)
+        XCTAssertEqual(wechat.groupTitle(), "微信·储蓄卡")
+        XCTAssertEqual(alipay.groupTitle(), "支付宝·储蓄卡")
+    }
+
+    /// 同一张卡跨平台统计时，要能看出各平台分别花了多少。
+    func test_aggregate_keeps_platform_breakdown() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 100, fundAccountKey: "wechat|credit|1234"),
+            .init(amount: 50, fundAccountKey: "alipay|credit|1234")
+        ], cardNames: ["1234": "招行信用卡"])
+
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.amount ?? 0, 150, accuracy: 0.001)
+        XCTAssertEqual(rows.first?.platformAmounts["微信"] ?? 0, 100, accuracy: 0.001)
+        XCTAssertEqual(rows.first?.platformAmounts["支付宝"] ?? 0, 50, accuracy: 0.001)
+        XCTAssertNotNil(rows.first?.platformBreakdownText)
+    }
+
+    /// 只有一个平台时不必显示拆分，免得每个卡片都挂一行废话。
+    func test_aggregate_hides_breakdown_for_single_platform() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 100, fundAccountKey: "wechat|credit|1234")
+        ], cardNames: ["1234": "招行信用卡"])
+
+        XCTAssertNil(rows.first?.platformBreakdownText)
+    }
 }

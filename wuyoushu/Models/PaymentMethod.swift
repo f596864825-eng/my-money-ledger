@@ -125,16 +125,17 @@ struct PaymentMethod: Hashable {
             return platform == .wechat ? "零钱" : "余额"
         case .huabei:
             return "花呗"
-        case .credit:
+        case .credit, .debit:
             let base = cardName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let name = base.isEmpty ? "信用卡" : base
-            if let last4, !name.contains(last4) {
-                return "\(name)(\(last4))"
+            if !base.isEmpty {
+                if let last4, !base.contains(last4) {
+                    return "\(base)(\(last4))"
+                }
+                return base
             }
-            return name
-        case .debit:
-            if let last4 { return "储蓄卡(\(last4))" }
-            return "储蓄卡"
+            let fallback = tool == .credit ? "信用卡" : "储蓄卡"
+            if let last4 { return "\(fallback)(\(last4))" }
+            return fallback
         case .cash:
             return "现金"
         }
@@ -152,13 +153,25 @@ struct PaymentMethod: Hashable {
         }
     }
 
+    /// 平铺列表里的名字，必须带平台。
+    /// 「微信·招行信用卡(1234)」和「银行卡·招行信用卡(1234)」是两笔不同的账，
+    /// 只写卡名的话在同一份菜单里会变成两条一模一样的选项。
+    func pickerTitle(cardName: String? = nil) -> String {
+        let toolText = toolTitle(cardName: cardName)
+        if platform == .cash { return toolText }
+        return "\(platform.displayName)·\(toolText)"
+    }
+
     /// 月度统计里分组行的标题。
-    /// 信用卡 / 储蓄卡是「跨平台合并」的一组，标题不能再带「微信·」——
-    /// 否则同一张卡这个月微信付过、支付宝付过，标题就会随记录先后变成「微信·」或「支付宝·」，看起来像算错了。
+    /// 同一张卡这个月微信付过、支付宝付过时，标题不能再带「微信·」——
+    /// 否则会随记录先后变成「微信·招行信用卡(1234)」或「支付宝·招行信用卡(1234)」，看起来像算错了。
+    /// 但笼统的「储蓄卡」没有尾号，微信的和支付宝的本来就是两回事，必须带平台区分。
     func groupTitle(cardName: String? = nil) -> String {
         switch tool {
-        case .credit, .debit:
+        case .credit:
             return toolTitle(cardName: cardName)
+        case .debit:
+            return last4 == nil ? title(cardName: cardName) : toolTitle(cardName: cardName)
         default:
             return title(cardName: cardName)
         }
@@ -180,21 +193,24 @@ struct PaymentMethod: Hashable {
     }
 
     func matchedCard() -> CreditCard? {
-        guard tool == .credit, let last4 else { return nil }
+        guard tool == .credit || tool == .debit, let last4 else { return nil }
         return MoneyAccountStore.shared.accounts.creditCards.first { $0.last4 == last4 }
     }
 
     // MARK: - 统计分组
 
     /// 月度统计用的分组键。
-    /// 信用卡按「哪张卡」合并——同一张卡可能有时用微信付、有时用支付宝付，
+    /// 带尾号的卡按「哪张卡」合并——同一张卡可能有时用微信付、有时用支付宝付，
     /// 但用户想知道的是「这张卡这个月刷了多少」，不该拆成两行。
+    /// 没尾号的「储蓄卡」说不清是哪张，只能按平台分开算。
     var groupKey: String {
         switch tool {
         case .credit:
-            return "credit|\(last4 ?? "unknown")"
+            if let last4 { return "credit|\(last4)" }
+            return "credit|unknown"
         case .debit:
-            return "debit|\(last4 ?? "unknown")"
+            if let last4 { return "debit|\(last4)" }
+            return "\(platform.rawValue)|debit"
         case .balance:
             return "\(platform.rawValue)|balance"
         default:
@@ -209,7 +225,7 @@ struct PaymentMethod: Hashable {
 
     // MARK: - 可选列表
 
-    /// 记账时平铺展示的全部选项：微信零钱、支付宝余额、花呗、每张信用卡、储蓄卡、现金。
+    /// 记账时平铺展示的全部选项（账单详情里的下拉菜单用）。
     static func options(cards: [CreditCard]) -> [PaymentMethod] {
         var list: [PaymentMethod] = [
             PaymentMethod(platform: .wechat, tool: .balance),
@@ -222,6 +238,51 @@ struct PaymentMethod: Hashable {
         list.append(PaymentMethod(platform: .bank, tool: .debit))
         list.append(PaymentMethod(platform: .cash, tool: .cash))
         return list
+    }
+
+    /// 付款方式选择器里可切换的平台。
+    static let selectablePlatforms: [PaymentPlatform] = [.wechat, .alipay, .bank, .cash]
+
+    /// 某个平台里的具体付款来源。
+    ///
+    /// 这才是「我到底从哪儿付的钱」的完整答案：
+    /// 微信里可能就是零钱，也可能是绑的那张招行储蓄卡；
+    /// 支付宝里可能是余额、花呗，也可能是同一张招行储蓄卡。
+    /// 所以平台下面必须把每张卡都列出来，而不是只给一个抽象的「信用卡 / 储蓄卡」。
+    static func sources(for platform: PaymentPlatform, cards: [CreditCard]) -> [PaymentMethod] {
+        switch platform {
+        case .wechat:
+            var list = [PaymentMethod(platform: .wechat, tool: .balance)]
+            for card in cards {
+                list.append(PaymentMethod(platform: .wechat, tool: .credit, last4: card.last4))
+            }
+            list.append(PaymentMethod(platform: .wechat, tool: .debit))
+            return list
+
+        case .alipay:
+            var list = [
+                PaymentMethod(platform: .alipay, tool: .balance),
+                PaymentMethod(platform: .alipay, tool: .huabei)
+            ]
+            for card in cards {
+                list.append(PaymentMethod(platform: .alipay, tool: .credit, last4: card.last4))
+            }
+            list.append(PaymentMethod(platform: .alipay, tool: .debit))
+            return list
+
+        case .bank:
+            var list = cards.map { PaymentMethod(platform: .bank, tool: .credit, last4: $0.last4) }
+            list.append(PaymentMethod(platform: .bank, tool: .debit))
+            return list
+
+        case .cash:
+            return [PaymentMethod(platform: .cash, tool: .cash)]
+        }
+    }
+
+    /// 某个平台里默认该选中哪一项（还没选过时给个合理的落点）。
+    static func defaultSource(for platform: PaymentPlatform, cards: [CreditCard]) -> PaymentMethod? {
+        sources(for: platform, cards: cards).first
     }
 
     /// 没有尾号的卡不能参与「按卡统计」，用这个提示用户去补。
@@ -413,7 +474,19 @@ struct PaymentMethodAggregate: Identifiable {
     let tool: PaymentTool?
     var amount: Double = 0
     var count: Int = 0
+    /// 同一张卡可能微信付过、支付宝也付过，这里记下各平台分别花了多少
+    var platformAmounts: [String: Double] = [:]
     var id: String { key }
+
+    /// 副标题里的平台拆分，例如「微信 320.00 · 支付宝 180.00」。
+    /// 只有一个平台时不显示——卡本身已经说明了。
+    var platformBreakdownText: String? {
+        guard platformAmounts.count > 1 else { return nil }
+        return platformAmounts
+            .sorted { $0.value > $1.value }
+            .map { "\($0.key) \(String(format: "%.2f", $0.value))" }
+            .joined(separator: " · ")
+    }
 }
 
 /// 把一批支出按付款方式归组。
@@ -447,6 +520,10 @@ enum PaymentMethodAggregator {
             )
             row.amount += entry.amount
             row.count += 1
+            if let method {
+                let platformName = method.platform.displayName
+                row.platformAmounts[platformName, default: 0] += entry.amount
+            }
             map[key] = row
         }
 

@@ -313,7 +313,7 @@ struct BillDetailView: View {
             Picker("付款方式", selection: $editFundAccountKey) {
                 Text("未设置").tag("")
                 ForEach(fundAccountOptions, id: \.storageKey) { method in
-                    Text("\(method.emoji) \(method.resolvedTitle())").tag(method.storageKey)
+                    Text("\(method.emoji) \(method.pickerTitle(cardName: method.matchedCard()?.name))").tag(method.storageKey)
                 }
                 // 老记录存的是 wechat / credit 这种旧写法，列表里没有对应项，
                 // 不补一行的话 Picker 会显示成空白
@@ -333,8 +333,11 @@ struct BillDetailView: View {
     private var fundAccountOptions: [PaymentMethod] {
         var seen = Set<String>()
         var list: [PaymentMethod] = []
-        for method in PaymentMethod.options(cards: MoneyAccountStore.shared.accounts.creditCards)
-        where !seen.contains(method.storageKey) {
+        let cards = MoneyAccountStore.shared.accounts.creditCards
+        // 明细页这里必须给全量（微信·卡 / 支付宝·卡 都列出来），
+        // 否则改一笔账时根本选不到「微信里的那张卡」。
+        let all = PaymentMethod.selectablePlatforms.flatMap { PaymentMethod.sources(for: $0, cards: cards) }
+        for method in all where !seen.contains(method.storageKey) {
             seen.insert(method.storageKey)
             list.append(method)
         }

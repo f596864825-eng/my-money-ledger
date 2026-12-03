@@ -277,6 +277,13 @@ struct PaymentMethodStatsView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Color.textTertiary)
 
+                if let breakdown = item.platformBreakdownText {
+                    Text(breakdown)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.textTertiary.opacity(0.9))
+                        .lineLimit(1)
+                }
+
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.borderSoft.opacity(0.5))
@@ -308,32 +315,56 @@ struct PaymentMethodStatsView: View {
         let credit = list.filter { $0.tool == .credit }.reduce(0) { $0 + $1.amount }
         let huabei = list.filter { $0.tool == .huabei }.reduce(0) { $0 + $1.amount }
         let balance = list.filter { $0.tool == .balance }.reduce(0) { $0 + $1.amount }
-        let other = max(totalExpense - credit - huabei - balance, 0)
+        let debit = list.filter { $0.tool == .debit }.reduce(0) { $0 + $1.amount }
+        let cash = list.filter { $0.tool == .cash }.reduce(0) { $0 + $1.amount }
+        let unset = list.filter { $0.key == "unset" }.reduce(0) { $0 + $1.amount }
 
         return VStack(spacing: 8) {
-            HStack {
-                Text("信用卡合计")
-                Spacer()
-                Text("¥" + money(credit))
-                    .foregroundStyle(credit > 0 ? Color.expenseRed : Color.textSecondary)
-            }
-            HStack {
-                Text("花呗")
-                Spacer()
-                Text("¥" + money(huabei))
-                    .foregroundStyle(huabei > 0 ? Color.expenseRed : Color.textSecondary)
-            }
-            HStack {
-                Text("零钱 / 余额")
-                Spacer()
-                Text("¥" + money(balance))
-                    .foregroundStyle(Color.textSecondary)
-            }
-            if other > 0 {
+            if credit > 0 {
                 HStack {
-                    Text("储蓄卡 · 现金 · 未记录")
+                    Text("信用卡合计")
                     Spacer()
-                    Text("¥" + money(other))
+                    Text("¥" + money(credit))
+                        .foregroundStyle(Color.expenseRed)
+                }
+            }
+            if huabei > 0 {
+                HStack {
+                    Text("花呗")
+                    Spacer()
+                    Text("¥" + money(huabei))
+                        .foregroundStyle(Color.expenseRed)
+                }
+            }
+            if balance > 0 {
+                HStack {
+                    Text("零钱 / 余额")
+                    Spacer()
+                    Text("¥" + money(balance))
+                        .foregroundStyle(Color.textSecondary)
+                }
+            }
+            if debit > 0 {
+                HStack {
+                    Text("储蓄卡")
+                    Spacer()
+                    Text("¥" + money(debit))
+                        .foregroundStyle(Color.textSecondary)
+                }
+            }
+            if cash > 0 {
+                HStack {
+                    Text("现金")
+                    Spacer()
+                    Text("¥" + money(cash))
+                        .foregroundStyle(Color.textSecondary)
+                }
+            }
+            if unset > 0 {
+                HStack {
+                    Text("未记录付款方式")
+                    Spacer()
+                    Text("¥" + money(unset))
                         .foregroundStyle(Color.textSecondary)
                 }
             }
