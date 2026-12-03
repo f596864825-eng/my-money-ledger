@@ -76,6 +76,18 @@ final class CategoryGuesserTests: XCTestCase {
         XCTAssertEqual(CategoryGuesser.officialCategoryValue(in: "交易分类 日用百货\n-20.00"), "日用百货")
     }
 
+    /// OCR 只抓到「转账红包」这个值、没抓到「账单分类」标签时，
+    /// 不能被关键词表里的「红包」拽去人情。
+    func test_transfer_label_without_field_is_transfer() {
+        XCTAssertEqual(CategoryGuesser.guess(text: "转账红包\n-88.00", merchant: nil, isIncome: false), "transfer")
+    }
+
+    /// 官方值说「商户消费」等于没说，应该继续用商户名判断。
+    func test_uninformative_official_value_falls_through_to_merchant() {
+        let text = "星巴克咖啡\n-35.00\n账单分类\n商户消费"
+        XCTAssertEqual(CategoryGuesser.guess(text: text, merchant: "星巴克咖啡", isIncome: false), "dining")
+    }
+
     // MARK: - 支付宝花呗
 
     /// 用花呗付的外卖是餐饮，不是「信用卡还款」。

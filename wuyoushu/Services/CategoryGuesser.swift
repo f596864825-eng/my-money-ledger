@@ -86,7 +86,7 @@ enum CategoryGuesser {
         if let merchantKey = matchedCategory(in: normalized(merchant ?? "")) {
             return merchantKey
         }
-        if let textKey = matchedCategory(combined) {
+        if let textKey = matchedCategory(in: combined) {
             return textKey
         }
 
@@ -195,6 +195,8 @@ enum CategoryGuesser {
     /// 注意这里刻意不放「转账说明」—— 那是账单页常见的字段名，
     /// 老代码就是靠 `contains("转账")` 把普通消费全判成转账的。
     private static let transferEvidence: [String] = [
+        // 支付宝把转账归在「转账红包」，OCR 常常只抓到值、抓不到「账单分类」这个标签
+        "转账红包",
         "转账给", "转给", "转账到", "向对方转账", "转账单号",
         "转账成功", "对方已收款", "等待对方收款",
         "零钱提现", "提现到", "转到银行卡", "已存入零钱"
@@ -301,9 +303,8 @@ enum CategoryGuesser {
             ("请客", "social"), ("份子", "social"), ("婚礼", "social"),
             ("随礼", "social"), ("捐款", "social"), ("孝敬", "social")
         ]
-        return raw
-            .map { (keyword: $0.0, category: $0.1) }
-            .sorted { $0.keyword.count > $1.keyword.count }
+        let mapped: [(keyword: String, category: String)] = raw.map { (keyword: $0.0, category: $0.1) }
+        return mapped.sorted { $0.keyword.count > $1.keyword.count }
     }()
 
     private static func matchedCategory(in text: String) -> String? {
