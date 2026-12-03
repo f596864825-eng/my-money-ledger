@@ -357,8 +357,10 @@ struct BillDetailView: View {
     /// 「餐饮」或「餐饮 · 午餐」，二级没选就只显示一级。
     private var categoryDisplayText: String {
         guard let category = BookkeepingCategory.find(key: editCategoryKey) else { return "未设置" }
+        // 二级必须真的属于这个一级，老数据里可能有跨分类的脏值（比如「交通 · 午餐」）
         guard let subKey = editSubcategoryKey,
-              let sub = BookkeepingCategory.findSubcategory(key: subKey) else {
+              let sub = BookkeepingCategory.findSubcategory(key: subKey),
+              BookkeepingCategory.find(key: subKey)?.key == category.key else {
             return category.localizedName
         }
         return category.localizedName + " · " + sub.localizedName

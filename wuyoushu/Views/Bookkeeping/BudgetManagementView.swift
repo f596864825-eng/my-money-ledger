@@ -325,7 +325,8 @@ struct BudgetManagementView: View {
                 CategoryPickerSheet(
                     categoryKey: $newCategoryKey,
                     subcategoryKey: .constant(nil),
-                    isIncome: false
+                    isIncome: false,
+                    allowsSubcategory: false
                 )
             }
         }

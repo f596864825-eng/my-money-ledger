@@ -10,15 +10,23 @@ struct CategoryPickerSheet: View {
     @Binding var categoryKey: String
     @Binding var subcategoryKey: String?
     let isIncome: Bool
+    /// 预算这类只需要一级的地方关掉，点一级就直接定下来，不用再点一次二级。
+    var allowsSubcategory: Bool = true
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var previewKey: String
 
-    init(categoryKey: Binding<String>, subcategoryKey: Binding<String?>, isIncome: Bool) {
+    init(
+        categoryKey: Binding<String>,
+        subcategoryKey: Binding<String?>,
+        isIncome: Bool,
+        allowsSubcategory: Bool = true
+    ) {
         _categoryKey = categoryKey
         _subcategoryKey = subcategoryKey
         self.isIncome = isIncome
+        self.allowsSubcategory = allowsSubcategory
         _previewKey = State(initialValue: categoryKey.wrappedValue)
     }
 
@@ -78,8 +86,8 @@ struct CategoryPickerSheet: View {
             .navigationTitle("选择类目")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("取消") { dismiss() }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("完成") { dismiss() }
                 }
             }
         }
@@ -136,7 +144,9 @@ struct CategoryPickerSheet: View {
                 }
             }
 
-            if let category = previewCategory, !category.subcategories.isEmpty {
+            if allowsSubcategory,
+               let category = previewCategory,
+               !category.subcategories.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     sectionTitle("\(category.localizedName) · 二级类目")
 
@@ -223,9 +233,11 @@ struct CategoryPickerSheet: View {
     private func pick(_ category: BookkeepingCategory) {
         Haptics.selection()
         previewKey = category.key
-        if category.subcategories.isEmpty {
-            categoryKey = category.key
-            subcategoryKey = nil
+        // 先落一级并清掉旧的二级，避免出现「交通 · 午餐」这种跨分类组合
+        categoryKey = category.key
+        subcategoryKey = nil
+
+        if !allowsSubcategory || category.subcategories.isEmpty {
             dismiss()
         }
     }

@@ -235,7 +235,13 @@ struct VoiceRecordSheet: View {
             divider
             previewRow(title: "类型", value: draft.isIncome ? "收入" : "支出", valueColor: Color.textPrimary)
             divider
-            previewRow(title: "分类", value: categoryText(draft), valueColor: Color.textPrimary)
+            previewRow(
+                title: "分类",
+                value: categoryText(draft),
+                valueColor: Color.textPrimary,
+                iconKey: draft.categoryKey,
+                iconEmoji: draft.categoryKey.flatMap { BookkeepingCategory.find(key: $0)?.emoji } ?? "📦"
+            )
             divider
             previewRow(title: "备注", value: draft.note.isEmpty ? "未填" : draft.note, valueColor: Color.textPrimary)
             divider
@@ -243,7 +249,23 @@ struct VoiceRecordSheet: View {
 
             if let fundKey = draft.fundAccountKey, let fund = FundAccount.find(key: fundKey) {
                 divider
-                previewRow(title: "付款方式", value: "\(fund.emoji) \(fund.name)", valueColor: Color.textPrimary)
+                HStack(spacing: 12) {
+                    Text("付款方式")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.textSecondary)
+                    Spacer(minLength: 8)
+                    HStack(spacing: 5) {
+                        if let method = PaymentMethod.fromStorage(fundKey) {
+                            PaymentPlatformBadge(platform: method.platform, size: 14)
+                        }
+                        Text(fund.name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.textPrimary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
             }
         }
         .background(
@@ -262,16 +284,27 @@ struct VoiceRecordSheet: View {
             .padding(.leading, 14)
     }
 
-    private func previewRow(title: String, value: String, valueColor: Color) -> some View {
+    private func previewRow(
+        title: String,
+        value: String,
+        valueColor: Color,
+        iconKey: String? = nil,
+        iconEmoji: String = ""
+    ) -> some View {
         HStack(spacing: 12) {
             Text(title)
                 .font(.system(size: 13))
                 .foregroundStyle(Color.textSecondary)
             Spacer(minLength: 8)
-            Text(value)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(valueColor)
-                .lineLimit(1)
+            HStack(spacing: 5) {
+                if let iconKey {
+                    CategoryIconView(key: iconKey, emoji: iconEmoji, size: 13)
+                }
+                Text(value)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(valueColor)
+                    .lineLimit(1)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -287,7 +320,7 @@ struct VoiceRecordSheet: View {
               let category = BookkeepingCategory.find(key: key) else {
             return "其他"
         }
-        return "\(category.emoji) \(category.localizedName)"
+        return category.localizedName
     }
 
     private func dateText(_ date: Date) -> String {

@@ -165,8 +165,7 @@ struct TransactionListView: View {
 
     private func transactionRow(_ transaction: BookkeepingTransaction) -> some View {
         HStack(spacing: 10) {
-            Text(transaction.categoryEmoji)
-                .font(.system(size: 19))
+            CategoryIconView(key: transaction.categoryKey, emoji: transaction.categoryEmoji, size: 17)
                 .frame(width: 34, height: 34)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -175,10 +174,15 @@ struct TransactionListView: View {
                 HStack(spacing: 4) {
                     if let fundKey = transaction.fundAccountKey,
                        let fund = FundAccount.find(key: fundKey) {
-                        Text("\(fund.emoji) \(fund.name)")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color.textTertiary)
-                            .lineLimit(1)
+                        HStack(spacing: 3) {
+                            if let method = PaymentMethod.fromStorage(fundKey) {
+                                PaymentPlatformBadge(platform: method.platform, size: 9)
+                            }
+                            Text(fund.name)
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color.textTertiary)
+                                .lineLimit(1)
+                        }
                     }
                     if let note = transaction.note, !note.isEmpty {
                         Text(note)
