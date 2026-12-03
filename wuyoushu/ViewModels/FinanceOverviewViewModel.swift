@@ -10,6 +10,8 @@ struct RecentTransactionItem: Identifiable {
     let title: String
     let emoji: String
     let dateText: String
+    /// 付款方式，例如「微信·招行信用卡(1234)」；没记就是 nil
+    let paymentText: String?
     let amountText: String
     let isIncome: Bool
     let isTransfer: Bool
@@ -93,6 +95,7 @@ final class FinanceOverviewViewModel: ObservableObject {
                     title: title,
                     emoji: tx.categoryEmoji,
                     dateText: Self.dateText(for: tx.date),
+                    paymentText: FundAccount.displayName(forKey: tx.fundAccountKey),
                     amountText: tx.amountDisplayText,
                     isIncome: tx.kind == .income,
                     isTransfer: tx.kind == .transfer

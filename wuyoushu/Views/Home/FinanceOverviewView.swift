@@ -506,9 +506,16 @@ struct FinanceOverviewView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color.textPrimary)
                     .lineLimit(1)
-                Text(item.dateText)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.textTertiary)
+                HStack(spacing: 4) {
+                    Text(item.dateText)
+                    if let payment = item.paymentText, !payment.isEmpty {
+                        Text("·")
+                        Text(payment)
+                            .lineLimit(1)
+                    }
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(Color.textTertiary)
             }
 
             Spacer(minLength: 8)

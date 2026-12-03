@@ -175,8 +175,10 @@ struct TransactionListView: View {
                 HStack(spacing: 4) {
                     if let fundKey = transaction.fundAccountKey,
                        let fund = FundAccount.find(key: fundKey) {
-                        Text(fund.emoji)
+                        Text("\(fund.emoji) \(fund.name)")
                             .font(.system(size: 10))
+                            .foregroundStyle(Color.textTertiary)
+                            .lineLimit(1)
                     }
                     if let note = transaction.note, !note.isEmpty {
                         Text(note)
