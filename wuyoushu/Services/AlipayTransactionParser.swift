@@ -712,7 +712,9 @@ final class AlipayTransactionParser {
             transaction.billSource = .alipay
             transaction.isIncome = candidate.isIncome
             transaction.merchantName = candidate.merchant
-            transaction.note = candidate.note
+            // 金额附近没有备注时，退到整页找「商品说明」——外卖 / 网购的店名都写在那儿，
+            // 丢掉它账本上就只剩一个平台名。
+            transaction.note = candidate.note ?? extractNoteFromText(fullText)
             transaction.categoryKey = detectCategory(from: fullText, merchant: candidate.merchant, isIncome: candidate.isIncome)
             // AChai对齐新增字段
             transaction.fundName = extractFundName(from: fullText)
@@ -972,10 +974,14 @@ final class AlipayTransactionParser {
         let rightAlignmentAnchor = expectedRightAlignmentAnchor(in: lines)
 
         for (rowIndex, line) in lines.enumerated() {
+            let lineText = line.map { $0.observation.text }.joined(separator: " ")
             for obs in line {
                 let text = obs.observation.text
 
                 if let amount = extractAmountFromText(text) {
+                    // 「付款方式 农业银行储蓄卡(3162)」里的 3162 是卡号尾号，不是金额。
+                    // 不加这道判断，一笔 18.48 的外卖会算成 3162。
+                    guard !isCardDetailLine(lineText) else { continue }
                     let merchant = findNearbyMerchant(in: lines, rowIndex: rowIndex)
                     let note = findNearbyNote(in: lines, rowIndex: rowIndex)
                     let isIncome = detectIncomeFromContext(text: text, surroundingText: fullText, cellStatus: cellStatus)
@@ -986,8 +992,10 @@ final class AlipayTransactionParser {
                         usesSpatialLayout: usesSpatialLayout,
                         expectedRightEdge: rightAlignmentAnchor
                     )
+                    // 用整行文字打分，而不是单个观察块：
+                    // 「农业银行立减金  -5.00」这种一行两块的写法，只看 -5.00 会把优惠金当支出。
                     let contextScore = calculateContextScore(
-                        text: text,
+                        text: lineText,
                         fullText: fullText,
                         rowIndex: rowIndex,
                         cellStatus: cellStatus
@@ -1239,39 +1247,41 @@ final class AlipayTransactionParser {
         in lines: [[SpatialTextObservation]],
         rowIndex: Int
     ) -> String? {
-        let currentLine = lines[rowIndex]
-        for obs in currentLine {
-            let text = obs.observation.text
-            if let value = extractValueAfterLabel(text, labels: merchantLabels) {
-                return value
-            }
-        }
-
-        // 检查上下行
-        for offset in [-1, 1] {
+        // 1) 「商户 / 收款方」这种明写的标签最可靠
+        for offset in [0, -1, 1] {
             let idx = rowIndex + offset
             guard idx >= 0 && idx < lines.count else { continue }
             for obs in lines[idx] {
                 let text = obs.observation.text
                 if let value = extractValueAfterLabel(text, labels: merchantLabels) {
-                    return value
+                    let cleaned = normalizedSemanticText(value)
+                    // 标签明确指向的值直接采信，不再套语义过滤：
+                    // 「收款方 中国联通」里的运营商名同时也是手机状态栏文案，
+                    // 用噪声表去过滤会把真实商户一起滤掉。
+                    if isUsableLabelValue(cleaned) { return cleaned }
                 }
             }
         }
 
-        // 支付宝成功页常见布局：金额下方 1~3 行出现商户，期间可能夹杂“获得森林能量”等提示语。
-        for offset in [-2, -1, 1, 2, 3] {
-            let idx = rowIndex + offset
-            guard idx >= 0 && idx < lines.count else { continue }
-            for obs in lines[idx] {
-                let candidate = normalizedSemanticText(obs.observation.text)
-                if isLikelyMerchantFallback(candidate) {
-                    return candidate
+        // 2) 没有标签时，以金额行为锚，由近及远双向收集候选。
+        //    这里刻意不假设 lines 是「从上到下」还是「从下到上」——Vision 的原点在左下角，
+        //    不同来源排序方向不一样，一旦搞反就会把金额下面的「交易成功」当商户名。
+        //    两个方向都收，按距离排序，最后交给 preferredMerchant 合并 logo 上的短字。
+        var ordered: [String] = []
+        for distance in 1...3 {
+            for idx in [rowIndex - distance, rowIndex + distance] {
+                guard idx >= 0, idx < lines.count else { continue }
+                for obs in lines[idx] {
+                    let candidate = normalizedSemanticText(obs.observation.text)
+                    if isLikelyMerchantFallback(candidate) {
+                        ordered.append(candidate)
+                        break
+                    }
                 }
             }
         }
 
-        return nil
+        return OCRSemanticFilter.preferredMerchant(from: ordered)
     }
 
     private static func findNearbyNote(
@@ -1323,22 +1333,28 @@ final class AlipayTransactionParser {
     }
 
     private static func extractMerchantFromText(_ text: String) -> String? {
-        for line in text.components(separatedBy: .newlines) {
-            if let value = extractValueAfterLabel(line.trimmingCharacters(in: .whitespaces), labels: merchantLabels),
-               isLikelyMerchantFallback(value) {
-                return value
+        let textLines = text.components(separatedBy: .newlines)
+
+        // 明写的「商户 / 收款方」优先
+        for line in textLines {
+            if let value = extractValueAfterLabel(line.trimmingCharacters(in: .whitespaces), labels: merchantLabels) {
+                let cleaned = normalizedSemanticText(value)
+                if isUsableLabelValue(cleaned) { return cleaned }
             }
         }
 
-        let textLines = text.components(separatedBy: .newlines)
+        // 详情页顶部的商户名和 logo 会各占一行（「闪购」/「淘宝闪购」），
+        // 只取第一个会把 logo 上的短字当名字，所以先攒一批再合并。
+        var ordered: [String] = []
         for line in textLines {
             let trimmed = normalizedSemanticText(line)
             if isLikelyMerchantFallback(trimmed) {
-                return trimmed
+                ordered.append(trimmed)
+                if ordered.count >= 6 { break }
             }
         }
 
-        return nil
+        return OCRSemanticFilter.preferredMerchant(from: ordered)
     }
 
     private static func extractNoteFromText(_ text: String) -> String? {
@@ -1383,6 +1399,23 @@ final class AlipayTransactionParser {
         guard !amountLabels.contains(where: { cleaned.contains($0) }) else { return false }
         guard !merchantLabels.contains(where: { cleaned == $0 }) else { return false }
         return OCRSemanticFilter.isLikelyMerchantText(cleaned)
+    }
+
+    /// 「收款方 / 商户」标签后面读到的值是否可用。
+    /// 只挡空值、纯符号和超长句子，不套噪声表 ——「收款方 中国联通」的运营商名
+    /// 同时也是手机状态栏文案，按噪声过滤会把真实商户一起滤掉。
+    private static func isUsableLabelValue(_ text: String) -> Bool {
+        let cleaned = normalizedSemanticText(text)
+        guard (2...30).contains(cleaned.count) else { return false }
+        guard cleaned.rangeOfCharacter(from: .letters) != nil else { return false }
+        return !cleaned.contains("支付宝")
+    }
+
+    /// 这一行里的数字是不是卡号尾号。
+    /// 「付款方式 农业银行储蓄卡(3162)」不排除的话，一笔 18.48 的外卖会被算成 3162。
+    private static func isCardDetailLine(_ text: String) -> Bool {
+        if text.contains("付款方式") || text.contains("支付方式") { return true }
+        return text.range(of: #"\(\d{4}\)"#, options: .regularExpression) != nil
     }
 
     // MARK: - 收入检测

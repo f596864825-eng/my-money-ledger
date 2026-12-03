@@ -772,4 +772,81 @@ final class PaymentMethodTests: XCTestCase {
         // 支付宝的花呗必须原样保留
         XCTAssertEqual(PaymentMethod(platform: .alipay, tool: .huabei).storageKey, "alipay|huabei")
     }
+
+    // MARK: - 真实截图样本
+
+    /// 支付宝「淘宝闪购」账单详情：顶部圆形 logo 里单独印着「闪购」两个字，
+    /// 商户名必须取完整的「淘宝闪购」；页面上还有一行「农业银行立减金 -5.00」，
+    /// 那是优惠金，不能当成这笔支出的金额。
+    func test_alipay_screenshot_logo_text_is_not_taken_as_merchant() {
+        let text = """
+        00:38
+        账单详情
+        闪购
+        淘宝闪购
+        -18.48
+        交易成功
+        管理极速付款 极速付款
+        农业银行立减金 -5.00
+        支付时间 2026-12-03 23:27:30
+        付款方式 农业银行储蓄卡(3162)
+        商品说明 泡面达人馆花样研究小锅煮(绿地新都会店)外卖订单
+        账单分类 餐饮美食
+        """
+
+        let transactions = AlipayTransactionParser.parse(text: text)
+        guard let first = transactions.first else {
+            XCTFail("没解析出交易")
+            return
+        }
+        XCTAssertEqual(first.merchantName, "淘宝闪购")
+        XCTAssertEqual(first.amount ?? 0, 18.48, accuracy: 0.0001)
+        XCTAssertEqual(first.categoryKey, "dining")
+        XCTAssertEqual(first.fundName, "alipay|debit|3162")
+        XCTAssertFalse(first.isIncome)
+        XCTAssertEqual(first.note, "泡面达人馆花样研究小锅煮(绿地新都会店)外卖订单")
+    }
+
+    /// 微信「WalmartHK」账单：状态栏的「00:38」和金额下面的「交易成功」都不能当商户名；
+    /// 英文商户名要能对上「购物」，否则账单全挤在「其他」里。
+    func test_wechat_screenshot_english_merchant_goes_to_shopping() {
+        let text = """
+        00:38
+        账单详情
+        WalmartHK
+        -234.90
+        交易成功
+        支付时间 2026-12-03 21:40:22
+        付款方式 中信银行信用卡(2503)
+        商品说明 商品
+        账单分类 其他
+        """
+
+        let transactions = WechatTransactionParser.parse(text: text)
+        guard let first = transactions.first else {
+            XCTFail("没解析出交易")
+            return
+        }
+        XCTAssertEqual(first.merchantName, "WalmartHK")
+        XCTAssertEqual(first.amount ?? 0, 234.90, accuracy: 0.0001)
+        XCTAssertEqual(first.categoryKey, "shopping")
+        XCTAssertEqual(first.fundName, "wechat|credit|2503")
+        XCTAssertFalse(first.isIncome)
+    }
+
+    /// 商户名里带「商户」两个字的店名（长兴县商户_吴尧姣）不能被截成「_吴尧姣」。
+    func test_merchant_name_containing_label_words_survives() {
+        let text = """
+        搜索
+        支付宝
+        支付成功
+        ¥6.72
+        长兴县商户_吴尧姣
+        回首页
+        交易单号 123456789
+        """
+
+        let transactions = AlipayTransactionParser.parse(text: text)
+        XCTAssertEqual(transactions.first?.merchantName, "长兴县商户_吴尧姣")
+    }
 }

@@ -713,11 +713,14 @@ final class WechatTransactionParser {
         let rightAlignmentAnchor = expectedRightAlignmentAnchor(in: lines)
 
         for (rowIndex, line) in lines.enumerated() {
+            let lineText = line.map { $0.observation.text }.joined(separator: " ")
             for (colIndex, obs) in line.enumerated() {
                 let text = obs.observation.text
 
                 // 检查是否为金额
                 if let amount = extractAmountFromText(text) {
+                    // 「付款方式 招商银行储蓄卡(1234)」里的 1234 是卡号尾号，不是金额
+                    guard !isCardDetailLine(lineText) else { continue }
                     // 查找相邻的商户信息
                     let merchant = findNearbyMerchant(in: lines, rowIndex: rowIndex, colIndex: colIndex)
                     // 查找备注
@@ -733,9 +736,11 @@ final class WechatTransactionParser {
                         usesSpatialLayout: usesSpatialLayout,
                         expectedRightEdge: rightAlignmentAnchor
                     )
-                    // AChai风格: 文本上下文打分，补齐 cells/candidates 链路
+                    // AChai风格: 文本上下文打分，补齐 cells/candidates 链路。
+                    // 用整行文字而不是单个观察块：「农业银行立减金  -5.00」这种一行两块的写法，
+                    // 只看 -5.00 这一块会把优惠金当成这笔支出的金额。
                     let contextScore = calculateContextScore(
-                        text: text,
+                        text: lineText,
                         fullText: fullText,
                         rowIndex: rowIndex
                     )
@@ -952,36 +957,72 @@ final class WechatTransactionParser {
         return nil
     }
 
+    /// 一行文字像不像商户名。
+    ///
+    /// 老实现只排除了金额和日期，于是「交易成功」「账单详情」、甚至状态栏的「00:38」
+    /// 都可能被当成商户名落到账本上。这里统一走 OCR 语义过滤。
+    private static func isMerchantCandidate(_ text: String) -> Bool {
+        let cleaned = OCRSemanticFilter.normalize(text)
+        guard !datePatternMatches(cleaned) else { return false }
+        guard !amountLabels.contains(where: { cleaned.contains($0) }) else { return false }
+        // 标签只在行首才算标签：「长兴县商户_吴尧姣」是一个店名，不该被当成「商户」字段
+        guard !merchantLabels.contains(where: { cleaned.hasPrefix($0) }) else { return false }
+        guard !remarkLabels.contains(where: { cleaned.contains($0) }) else { return false }
+        return OCRSemanticFilter.isLikelyMerchantText(cleaned)
+    }
+
+    /// 标签后面读到的值是否可用。只挡空值、纯符号和超长句，不套噪声表。
+    private static func isUsableLabelValue(_ text: String) -> Bool {
+        let cleaned = OCRSemanticFilter.normalize(text)
+        guard (2...30).contains(cleaned.count) else { return false }
+        guard cleaned.rangeOfCharacter(from: .letters) != nil else { return false }
+        return cleaned != "微信支付" && cleaned != "微信" && !cleaned.contains("支付宝")
+    }
+
+    /// 这一行里的数字是不是卡号尾号（「付款方式 招商银行储蓄卡(1234)」）。
+    private static func isCardDetailLine(_ text: String) -> Bool {
+        if text.contains("付款方式") || text.contains("支付方式") { return true }
+        return text.range(of: #"\(\d{4}\)"#, options: .regularExpression) != nil
+    }
+
     /// 查找附近的商户信息
     private static func findNearbyMerchant(
         in lines: [[SpatialTextObservation]],
         rowIndex: Int,
         colIndex: Int
     ) -> String? {
-        // 检查当前行是否有商户标签
-        let currentLine = lines[rowIndex]
-        for obs in currentLine {
-            let text = obs.observation.text
-            if merchantLabels.contains(where: { text.contains($0) }) {
-                // 返回标签后的文本
-                return extractValueAfterLabel(text, labels: merchantLabels)
+        // 1) 明写的「商户 / 收款方」标签。
+        //    必须从行首开始才算标签行 —— 「长兴县商户_吴尧姣」这种名字里带「商户」两个字的
+        //    店名，如果按 contains 判定就会被截成「_吴尧姣」。
+        for offset in [0, -1, 1] {
+            let idx = rowIndex + offset
+            guard idx >= 0, idx < lines.count else { continue }
+            for obs in lines[idx] {
+                let trimmedText = obs.observation.text.trimmingCharacters(in: .whitespaces)
+                guard let label = merchantLabels.first(where: { trimmedText.hasPrefix($0) }),
+                      let value = extractValueAfterLabel(trimmedText, labels: [label]) else { continue }
+                let cleaned = OCRSemanticFilter.normalize(value)
+                if isUsableLabelValue(cleaned) { return cleaned }
             }
         }
 
-        // 检查上一行
-        if rowIndex > 0 {
-            let prevLine = lines[rowIndex - 1]
-            for obs in prevLine {
-                let text = obs.observation.text
-                if !amountLabels.contains(where: { text.contains($0) }) &&
-                   !datePatternMatches(text) &&
-                   text.count > 1 && text.count < 50 {
-                    return text
+        // 2) 以金额行为锚双向收集。不假设 lines 的方向（Vision 原点在左下角，
+        //    排序方向不同就会把「交易成功」当成商户名），两个方向都收再按距离排序。
+        var ordered: [String] = []
+        for distance in 1...3 {
+            for idx in [rowIndex - distance, rowIndex + distance] {
+                guard idx >= 0, idx < lines.count else { continue }
+                for obs in lines[idx] {
+                    let candidate = OCRSemanticFilter.normalize(obs.observation.text)
+                    if isMerchantCandidate(candidate) {
+                        ordered.append(candidate)
+                        break
+                    }
                 }
             }
         }
 
-        return nil
+        return OCRSemanticFilter.preferredMerchant(from: ordered)
     }
 
     /// 查找附近的备注信息（扫描当前行及上下2行）
@@ -1243,44 +1284,29 @@ final class WechatTransactionParser {
 
     /// 从完整文本中提取商户信息
     private static func extractMerchantFromText(_ text: String) -> String? {
-        // 查找商户标签
-        for label in merchantLabels {
-            if let range = text.range(of: label) {
-                let afterLabel = text[range.upperBound...]
-                if let nextLineRange = afterLabel.range(of: "\n") {
-                    let value = String(afterLabel[..<nextLineRange.lowerBound])
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .replacingOccurrences(of: "^[：:]+", with: "", options: .regularExpression)
-                    if !value.isEmpty {
-                        return value
-                    }
-                } else {
-                    let value = String(afterLabel)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .replacingOccurrences(of: "^[：:]+", with: "", options: .regularExpression)
-                    if !value.isEmpty {
-                        return value
-                    }
-                }
-            }
-        }
-
-        // 查找常见的商户名称模式
         let lines = text.components(separatedBy: .newlines)
+
+        // 1) 明写的「商户 / 收款方」标签（只在行首）
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            // 跳过包含金额、日期、标签的行
-            if !trimmed.isEmpty &&
-               !datePatternMatches(trimmed) &&
-               !amountLabels.contains(where: { trimmed.contains($0) }) &&
-               !merchantLabels.contains(where: { trimmed.contains($0) }) &&
-               !remarkLabels.contains(where: { trimmed.contains($0) }) &&
-               trimmed.count > 1 && trimmed.count < 50 {
-                return trimmed
+            guard let label = merchantLabels.first(where: { trimmed.hasPrefix($0) }),
+                  let value = extractValueAfterLabel(trimmed, labels: [label]) else { continue }
+            let cleaned = OCRSemanticFilter.normalize(value)
+            if isUsableLabelValue(cleaned) { return cleaned }
+        }
+
+        // 2) 详情页顶部的商户名和 logo 会各占一行（「闪购」/「淘宝闪购」），
+        //    只取第一个会把 logo 上的短字或状态栏时间当名字，先攒一批再合并。
+        var ordered: [String] = []
+        for line in lines {
+            let trimmed = OCRSemanticFilter.normalize(line)
+            if isMerchantCandidate(trimmed) {
+                ordered.append(trimmed)
+                if ordered.count >= 6 { break }
             }
         }
 
-        return nil
+        return OCRSemanticFilter.preferredMerchant(from: ordered)
     }
 
     /// 从完整文本中提取备注

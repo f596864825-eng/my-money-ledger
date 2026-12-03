@@ -229,6 +229,12 @@ enum CategoryGuesser {
             ("海底捞", "dining"), ("西贝", "dining"), ("老乡鸡", "dining"), ("真功夫", "dining"),
             ("杨国福", "dining"), ("张亮", "dining"), ("兰州拉面", "dining"), ("沙县", "dining"),
             ("萨莉亚", "dining"), ("呷哺", "dining"), ("太二", "dining"), ("茶餐厅", "dining"),
+            // 英文商户名：微信 / 支付宝详情页写的是品牌原名（WalmartHK、Starbucks），
+            // 只认中文会把它们全丢进「其他」
+            ("starbucks", "dining"), ("mcdonald", "dining"), ("kfc", "dining"),
+            ("burger king", "dining"), ("pizza hut", "dining"), ("domino", "dining"),
+            ("coffee", "dining"), ("cafe", "dining"), ("bakery", "dining"),
+            ("restaurant", "dining"), ("noodle", "dining"),
 
             // 交通
             ("滴滴", "transport"), ("高德打车", "transport"), ("曹操出行", "transport"),
@@ -244,6 +250,8 @@ enum CategoryGuesser {
             ("高铁", "transport"), ("铁路", "transport"), ("12306", "transport"),
             ("机票", "transport"), ("航空", "transport"), ("航班", "transport"),
             ("机场", "transport"), ("车票", "transport"), ("车费", "transport"),
+            ("uber", "transport"), ("grab", "transport"), ("taxi", "transport"),
+            ("lyft", "transport"),
 
             // 购物
             ("淘宝", "shopping"), ("天猫", "shopping"), ("京东", "shopping"),
@@ -262,6 +270,13 @@ enum CategoryGuesser {
             ("衣服", "shopping"), ("鞋子", "shopping"), ("包包", "shopping"),
             ("数码", "shopping"), ("家电", "shopping"), ("家具", "shopping"),
             ("宜家", "shopping"), ("鲜花", "shopping"), ("购物", "shopping"),
+            // 英文 / 港澳商户名
+            ("walmart", "shopping"), ("hktvmall", "shopping"), ("parknshop", "shopping"),
+            ("wellcome", "shopping"), ("mannings", "shopping"), ("watsons", "shopping"),
+            ("amazon", "shopping"), ("ebay", "shopping"), ("shein", "shopping"),
+            ("taobao", "shopping"), ("tmall", "shopping"), ("apple store", "shopping"),
+            ("ikea", "shopping"), ("uniqlo", "shopping"), ("decathlon", "shopping"),
+            ("supermarket", "shopping"), ("grocery", "shopping"),
 
             // 娱乐
             ("电影", "entertainment"), ("影城", "entertainment"), ("万达", "entertainment"),

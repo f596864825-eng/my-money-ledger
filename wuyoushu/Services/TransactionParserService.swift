@@ -30,7 +30,10 @@ enum OCRSemanticFilter {
             "付款方式", "收款方全称", "交易单号", "商户单号",
             "实付", "应付", "支付金额", "订单金额", "合计", "总计", "总额",
             "账单分类", "标签", "请选择", "极速付款", "管理极速付款",
-            "广告", "积分", "优惠券", "立即领取", "长按可以分享"
+            "广告", "积分", "优惠券", "立即领取", "长按可以分享",
+            // 微信 / 支付宝详情页底部的固定文案，既不是商户也不是备注
+            "账单管理", "计入收支", "使用记账本", "查看往来记录", "往来流水证明",
+            "推荐服务", "为您推荐", "领银行卡立减金", "去查看", "查看全部"
         ])
 
     static func normalize(_ text: String) -> String {
@@ -56,10 +59,17 @@ enum OCRSemanticFilter {
         return nil
     }
 
+    /// 账单详情页里只是「标签占位」的备注值。
+    /// 「商品说明」在微信 / 支付宝里常常就写两个字「商品」，抄进备注等于什么都没记。
+    static let placeholderNoteValues: Set<String> = [
+        "商品", "商品说明", "说明", "无", "暂无", "暂无备注", "未填写", "添加", "请选择"
+    ]
+
     static func isLikelyNoiseNote(_ text: String) -> Bool {
         let cleaned = normalize(text)
         guard !cleaned.isEmpty else { return true }
 
+        if placeholderNoteValues.contains(cleaned) { return true }
         if cleaned.count <= 1 { return true }
         if cleaned.range(of: #"^[0-9\-:/\s\.]+$"#, options: .regularExpression) != nil { return true }
         if cleaned.range(of: #"^[¥￥+-]?\s*\d+(?:\.\d{1,2})?$"#, options: .regularExpression) != nil { return true }
@@ -89,6 +99,34 @@ enum OCRSemanticFilter {
         if alphaNumCount < max(1, cleaned.count / 3) { return false }
 
         return true
+    }
+
+    /// 在若干候选里挑最终商户名。
+    ///
+    /// 微信 / 支付宝详情页的商户名上方还有一个圆形 logo，Vision 会把 logo 里的两个字单独识别成一行：
+    /// 淘宝闪购的 logo 写着「闪购」，沃尔玛的 logo 没有字 —— 于是同一张账单里会出现
+    /// 「闪购」和「淘宝闪购」两个候选，谁先被遍历到谁就成了商户名，账本上只剩「闪购」两个字。
+    ///
+    /// 这里按调用方给的顺序（离金额行由近到远）先过滤噪声，再把「是别人子串」的短候选丢掉，
+    /// 保留完整名字。纯数字、状态栏时间、按钮文案都过不了 `isLikelyMerchantText`。
+    static func preferredMerchant(from candidates: [String]) -> String? {
+        var pool: [String] = []
+        for raw in candidates {
+            let value = normalize(raw)
+            guard isLikelyMerchantText(value) else { continue }
+            // 页面顶部的平台名不是商户名
+            if value.contains("支付宝") || value == "微信支付" || value == "微信" { continue }
+            if !pool.contains(value) { pool.append(value) }
+        }
+        guard !pool.isEmpty else { return nil }
+
+        // 「闪购」⊂「淘宝闪购」：短的没有额外信息，丢掉
+        let complete = pool.filter { short in
+            !pool.contains { other in
+                other.count > short.count && other.contains(short)
+            }
+        }
+        return complete.first ?? pool[0]
     }
 }
 
