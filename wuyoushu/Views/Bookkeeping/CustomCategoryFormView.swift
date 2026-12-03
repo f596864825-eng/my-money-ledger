@@ -77,6 +77,10 @@ struct CustomCategoryFormView: View {
                         iconSymbol = nil
                         if let old = imageName { CategoryIconImageStore.delete(named: old) }
                         imageName = nil
+                    case .reset:
+                        if let old = imageName { CategoryIconImageStore.delete(named: old) }
+                        imageName = nil
+                        iconSymbol = nil
                     }
                 }
             }
@@ -262,8 +266,13 @@ struct CustomCategoryFormView: View {
 
         let key = category.categoryKey
         let preferences = CategoryPreferencesStore.shared
-        preferences.setIconSymbol(iconSymbol, for: key)
-        preferences.setImageName(imageName, for: key)
+        if let iconSymbol {
+            preferences.setIconSymbol(iconSymbol, for: key)
+        } else if let imageName {
+            preferences.setImageName(imageName, for: key)
+        } else {
+            preferences.resetIcon(for: key)
+        }
 
         ToastCenter.shared.saved(existingCategory == nil ? "分类已创建" : "已保存")
         dismiss()

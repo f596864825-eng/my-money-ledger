@@ -285,7 +285,8 @@ struct CategoryDetailView: View {
                     switch choice {
                     case .symbol(let symbol): preferences.setIconSymbol(symbol, for: categoryKey)
                     case .image(let name): preferences.setImageName(name, for: categoryKey)
-                    case .emoji: break // 内置分类不改 emoji，用图标覆盖
+                    case .emoji(let emoji): preferences.setEmoji(emoji, for: categoryKey)
+                    case .reset: preferences.resetIcon(for: categoryKey)
                     }
                 }
             }
@@ -360,7 +361,8 @@ struct SubcategoryFormView: View {
     }
 
     private var displayEmoji: String {
-        existing?.emoji ?? "📝"
+        if isNew { return draftEmoji }
+        return CategoryPreferencesStore.shared.emoji(for: subKey ?? "") ?? existing?.emoji ?? "📝"
     }
 
     var body: some View {
@@ -434,12 +436,14 @@ struct SubcategoryFormView: View {
                     guard let subKey else {
                         // 新增时还没有 key，先记在 draft 上，保存时一起搬过去
                         draftIcon = choice
+                        if case .emoji(let emoji) = choice { draftEmoji = emoji }
                         return
                     }
                     switch choice {
                     case .symbol(let symbol): preferences.setIconSymbol(symbol, for: subKey)
                     case .image(let image): preferences.setImageName(image, for: subKey)
-                    case .emoji: break
+                    case .emoji(let emoji): preferences.setEmoji(emoji, for: subKey)
+                    case .reset: preferences.resetIcon(for: subKey)
                     }
                 }
             }
@@ -448,6 +452,7 @@ struct SubcategoryFormView: View {
     }
 
     @State private var draftIcon: CategoryIconChoice?
+    @State private var draftEmoji = "📝"
 
     private func load() {
         guard !loaded else { return }
@@ -465,14 +470,15 @@ struct SubcategoryFormView: View {
             let key = preferences.addSubcategory(
                 parentKey: categoryKey,
                 name: trimmed,
-                emoji: displayEmoji
+                emoji: draftEmoji
             )
             // 新增时选的图标补写进去
             if let draftIcon {
                 switch draftIcon {
                 case .symbol(let symbol): preferences.setIconSymbol(symbol, for: key)
                 case .image(let image): preferences.setImageName(image, for: key)
-                case .emoji: break
+                case .emoji(let emoji): preferences.setEmoji(emoji, for: key)
+                case .reset: break
                 }
             }
         }

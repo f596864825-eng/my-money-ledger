@@ -31,7 +31,7 @@ struct CategoryIconView: View {
                     .foregroundStyle(resolvedTint)
                     .frame(width: size, height: size)
             } else {
-                Text(emoji)
+                Text(preferences.emoji(for: key) ?? emoji)
                     .font(.system(size: size))
                     .frame(width: size, height: size)
             }
@@ -70,11 +70,12 @@ struct CategoryIconView: View {
 /// 文字里内联图标：`Text` 拼 Image 才能在 Picker、菜单这种只能放 Text 的地方显示线条图标。
 enum CategoryLabel {
     static func text(key: String, emoji: String, name: String) -> Text {
-        if let symbol = CategoryPreferencesStore.shared.iconSymbol(for: key)
+        let preferences = CategoryPreferencesStore.shared
+        if let symbol = preferences.iconSymbol(for: key)
             ?? CategoryIconCatalog.defaultSymbol(for: key),
            CategoryIconCatalog.exists(symbol) {
             return Text(Image(systemName: symbol)) + Text(" ") + Text(name)
         }
-        return Text("\(emoji) \(name)")
+        return Text("\(preferences.emoji(for: key) ?? emoji) \(name)")
     }
 }

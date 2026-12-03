@@ -4,6 +4,7 @@ enum CategoryIconChoice {
     case symbol(String?)
     case image(String?)
     case emoji(String)
+    case reset
 }
 
 /// 选图标：线条图标库（主力）/ 表情 / 从相册传图。
@@ -60,7 +61,7 @@ struct IconPickerView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("用默认") {
-                        onChange(.symbol(nil))
+                        onChange(.reset)
                         dismiss()
                     }
                     .foregroundColor(.secondary)

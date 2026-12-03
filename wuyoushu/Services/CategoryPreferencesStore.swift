@@ -9,6 +9,8 @@ struct CategoryPreference: Codable, Hashable {
     var displayName: String?
     var iconSymbol: String?
     var imageName: String?
+    /// 内置分类原本的 emoji 是写死的常量，用户想改就只能在这里覆盖。
+    var emoji: String?
     var isHidden: Bool = false
     /// 没设过顺序就是 nil —— 不能用 0 兜底，否则改个名就会跳到列表最前面。
     var order: Int? = nil
@@ -61,6 +63,10 @@ final class CategoryPreferencesStore: ObservableObject {
         preferences[key]?.iconSymbol
     }
 
+    func emoji(for key: String) -> String? {
+        preferences[key]?.emoji
+    }
+
     func imageName(for key: String) -> String? {
         preferences[key]?.imageName
     }
@@ -74,9 +80,17 @@ final class CategoryPreferencesStore: ObservableObject {
     }
 
     func subcategories(parentKey: String) -> [CustomSubcategory] {
-        customSubcategories
-            .filter { $0.parentKey == parentKey }
-            .sorted { $0.order < $1.order }
+        // 排序以偏好里的 order 为准（拖动排序写的是它），
+        // 没排过的退回创建时的顺序 —— 两个来源都得认，否则拖完不生效。
+        let items = customSubcategories.filter { $0.parentKey == parentKey }
+        return items.enumerated()
+            .sorted { lhs, rhs in
+                let lo = order(of: lhs.element.key) ?? lhs.offset
+                let ro = order(of: rhs.element.key) ?? rhs.offset
+                if lo != ro { return lo < ro }
+                return lhs.element.order < rhs.element.order
+            }
+            .map { $0.element }
     }
 
     // MARK: - 写
@@ -103,8 +117,28 @@ final class CategoryPreferencesStore: ObservableObject {
         }
     }
 
+    /// 选表情时把图标和自传图清掉，否则表情永远显示不出来。
+    func setEmoji(_ emoji: String?, for key: String) {
+        mutate(key) { pref in
+            pref.emoji = emoji
+            if emoji != nil {
+                pref.iconSymbol = nil
+                pref.imageName = nil
+            }
+        }
+    }
+
     func setHidden(_ hidden: Bool, for key: String) {
         mutate(key) { $0.isHidden = hidden }
+    }
+
+    /// 「用默认」：三种覆盖一起清空。
+    func resetIcon(for key: String) {
+        mutate(key) { pref in
+            pref.iconSymbol = nil
+            pref.imageName = nil
+            pref.emoji = nil
+        }
     }
 
     /// 整体覆盖顺序：传入的 key 依次编号，没传到的保持原样。
