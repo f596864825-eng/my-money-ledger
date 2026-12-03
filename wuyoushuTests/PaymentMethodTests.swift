@@ -220,4 +220,70 @@ final class PaymentMethodTests: XCTestCase {
         XCTAssertEqual(FundAccount.find(key: "huabei")?.name, "花呗")
         XCTAssertNil(FundAccount.find(key: "bank|unknown"))
     }
+
+    // MARK: - 月度聚合
+
+    func test_aggregate_merges_same_card_across_platforms() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 100, fundAccountKey: "wechat|credit|1234"),
+            .init(amount: 250, fundAccountKey: "alipay|credit|1234")
+        ], cardNames: ["1234": "招行信用卡"])
+
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.amount ?? 0, 350, accuracy: 0.001)
+        XCTAssertEqual(rows.first?.count, 2)
+        XCTAssertEqual(rows.first?.title, "招行信用卡(1234)")
+    }
+
+    func test_aggregate_keeps_different_cards_apart() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 100, fundAccountKey: "wechat|credit|1234"),
+            .init(amount: 200, fundAccountKey: "wechat|credit|5678")
+        ], cardNames: ["1234": "招行信用卡", "5678": "交行信用卡"])
+
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows.first?.title, "交行信用卡(5678)", "金额大的排前面")
+        XCTAssertEqual(rows.first?.amount ?? 0, 200, accuracy: 0.001)
+    }
+
+    func test_aggregate_splits_wechat_balance_and_alipay_balance() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 30, fundAccountKey: "wechat|balance"),
+            .init(amount: 70, fundAccountKey: "alipay|balance")
+        ])
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(Set(rows.map { $0.title }), Set(["微信·零钱", "支付宝·余额"]))
+    }
+
+    func test_aggregate_keeps_unrecorded_payment_separate() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 60, fundAccountKey: nil),
+            .init(amount: 40, fundAccountKey: "完全不认识"),
+            .init(amount: 20, fundAccountKey: "cash|cash")
+        ])
+        let unset = rows.first { $0.key == "unset" }
+        XCTAssertEqual(unset?.amount ?? 0, 100, accuracy: 0.001)
+        XCTAssertEqual(unset?.count, 2)
+        XCTAssertEqual(unset?.title, "未记录付款方式")
+    }
+
+    func test_aggregate_ignores_zero_and_negative_amounts() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 0, fundAccountKey: "wechat|balance"),
+            .init(amount: -50, fundAccountKey: "wechat|balance")
+        ])
+        XCTAssertTrue(rows.isEmpty)
+    }
+
+    func test_aggregate_supports_legacy_keys() {
+        // 老账单存的是 wechat / credit / huabei，不能因为升级就从统计里消失
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 10, fundAccountKey: "wechat"),
+            .init(amount: 20, fundAccountKey: "huabei"),
+            .init(amount: 30, fundAccountKey: "credit")
+        ])
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows.first?.title, "信用卡")
+        XCTAssertEqual(rows.first?.amount ?? 0, 30, accuracy: 0.001)
+    }
 }

@@ -390,3 +390,59 @@ enum PaymentMethodParser {
         return nil
     }
 }
+
+// MARK: - 月度统计聚合
+
+/// 一行月度统计：某张卡 / 花呗 / 零钱这个月花了多少。
+struct PaymentMethodAggregate: Identifiable {
+    let key: String
+    let title: String
+    let emoji: String
+    let tool: PaymentTool?
+    var amount: Double = 0
+    var count: Int = 0
+    var id: String { key }
+}
+
+/// 把一批支出按付款方式归组。
+/// 抽成纯函数是为了能脱离 CoreData 测试——去年这地方就因为「同一张卡分两个平台」算重过一次。
+enum PaymentMethodAggregator {
+    struct Entry {
+        let amount: Double
+        let fundAccountKey: String?
+
+        init(amount: Double, fundAccountKey: String?) {
+            self.amount = amount
+            self.fundAccountKey = fundAccountKey
+        }
+    }
+
+    /// - Parameter cardNames: 尾号 → 卡名，用来把 `credit|1234` 显示成「招行信用卡(1234)」
+    static func aggregate(_ entries: [Entry], cardNames: [String: String] = [:]) -> [PaymentMethodAggregate] {
+        var map: [String: PaymentMethodAggregate] = [:]
+
+        for entry in entries where entry.amount > 0 {
+            let method = PaymentMethod.fromStorage(entry.fundAccountKey)
+            let key = method?.groupKey ?? "unset"
+            let title = method.map { $0.title(cardName: $0.last4.flatMap { cardNames[$0] }) } ?? "未记录付款方式"
+            let emoji = method?.emoji ?? "❓"
+
+            var row = map[key] ?? PaymentMethodAggregate(
+                key: key,
+                title: title,
+                emoji: emoji,
+                tool: method?.tool
+            )
+            row.amount += entry.amount
+            row.count += 1
+            map[key] = row
+        }
+
+        return map.values.sorted { lhs, rhs in
+            if abs(lhs.amount - rhs.amount) < 0.005 {
+                return lhs.title < rhs.title
+            }
+            return lhs.amount > rhs.amount
+        }
+    }
+}

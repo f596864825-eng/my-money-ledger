@@ -15,7 +15,7 @@ struct PaymentMethodStatsView: View {
     @ObservedObject private var accountStore = MoneyAccountStore.shared
 
     @State private var selectedMonth: Date
-    @State private var activeDetail: MethodAggregate?
+    @State private var activeDetail: PaymentMethodAggregate?
 
     init(initialMonth: Date = Date()) {
         _selectedMonth = State(initialValue: initialMonth.startOfMonth)
@@ -40,39 +40,21 @@ struct PaymentMethodStatsView: View {
         return allTransactions.filter { $0.date >= start && $0.date <= end }
     }
 
-    private struct MethodAggregate: Identifiable {
-        let key: String
-        let title: String
-        let emoji: String
-        let tool: PaymentTool?
-        var amount: Double = 0
-        var count: Int = 0
-        var id: String { key }
+    private var cardNamesByLast4: [String: String] {
+        var map: [String: String] = [:]
+        for card in accountStore.accounts.creditCards {
+            if let last4 = card.last4, !card.name.isEmpty {
+                map[last4] = card.name
+            }
+        }
+        return map
     }
 
-    private var aggregates: [MethodAggregate] {
-        var map: [String: MethodAggregate] = [:]
-
-        for tx in monthTransactions where tx.contributesToExpense {
-            let method = PaymentMethod.fromStorage(tx.fundAccountKey)
-            let key = method?.groupKey ?? "unset"
-            let title = method?.resolvedTitle() ?? "未记录付款方式"
-            let emoji = method?.emoji ?? "❓"
-
-            var entry = map[key] ?? MethodAggregate(
-                key: key,
-                title: title,
-                emoji: emoji,
-                tool: method?.tool
-            )
-            entry.amount += tx.normalizedAmount
-            entry.count += 1
-            map[key] = entry
-        }
-
-        return map.values
-            .filter { $0.amount > 0 }
-            .sorted { $0.amount > $1.amount }
+    private var aggregates: [PaymentMethodAggregate] {
+        let entries = monthTransactions
+            .filter { $0.contributesToExpense }
+            .map { PaymentMethodAggregator.Entry(amount: $0.normalizedAmount, fundAccountKey: $0.fundAccountKey) }
+        return PaymentMethodAggregator.aggregate(entries, cardNames: cardNamesByLast4)
     }
 
     private var totalExpense: Double {
@@ -205,7 +187,7 @@ struct PaymentMethodStatsView: View {
 
     // MARK: - 主体
 
-    private func content(_ list: [MethodAggregate]) -> some View {
+    private func content(_ list: [PaymentMethodAggregate]) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 12) {
                 summaryCard(list)
@@ -232,6 +214,10 @@ struct PaymentMethodStatsView: View {
 
                 totalsLine(list)
 
+                if missingLast4Count > 0, ungroupedCreditAmount(list) > 0 {
+                    last4HintCard(list)
+                }
+
                 Text("只统计支出，转账和退款不算。付款方式来自账单截图里的「支付方式」那一行；没认出来就是「未记录付款方式」，可以点进账单单笔补上。")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color.textTertiary)
@@ -244,7 +230,7 @@ struct PaymentMethodStatsView: View {
         }
     }
 
-    private func summaryCard(_ list: [MethodAggregate]) -> some View {
+    private func summaryCard(_ list: [PaymentMethodAggregate]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("这个月一共花了")
                 .font(.system(size: 12))
@@ -272,7 +258,7 @@ struct PaymentMethodStatsView: View {
         )
     }
 
-    private func row(_ item: MethodAggregate, maxAmount: Double) -> some View {
+    private func row(_ item: PaymentMethodAggregate, maxAmount: Double) -> some View {
         let ratio = maxAmount > 0 ? max(min(item.amount / maxAmount, 1), 0) : 0
 
         return HStack(spacing: 12) {
@@ -318,7 +304,7 @@ struct PaymentMethodStatsView: View {
         .contentShape(Rectangle())
     }
 
-    private func totalsLine(_ list: [MethodAggregate]) -> some View {
+    private func totalsLine(_ list: [PaymentMethodAggregate]) -> some View {
         let credit = list.filter { $0.tool == .credit }.reduce(0) { $0 + $1.amount }
         let huabei = list.filter { $0.tool == .huabei }.reduce(0) { $0 + $1.amount }
         let balance = list.filter { $0.tool == .balance }.reduce(0) { $0 + $1.amount }
@@ -357,6 +343,34 @@ struct PaymentMethodStatsView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard(radius: DS.Radius.group)
+    }
+
+    private var missingLast4Count: Int {
+        PaymentMethod.cardsMissingLast4(accountStore.accounts.creditCards).count
+    }
+
+    /// 落在「信用卡（没尾号）」这一组的金额
+    private func ungroupedCreditAmount(_ list: [PaymentMethodAggregate]) -> Double {
+        list.filter { $0.key == "credit|unknown" }.reduce(0) { $0 + $1.amount }
+    }
+
+    private func last4HintCard(_ list: [PaymentMethodAggregate]) -> some View {
+        let amountText = String(format: "%.2f", ungroupedCreditAmount(list))
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.semanticWarning)
+            Text("有 \(missingLast4Count) 张卡还没填尾号，本月 ¥\(amountText) 的信用卡消费没法归到具体哪张。到首页点开那张卡，把「卡号后四位」补上就行。")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.semanticWarning.opacity(0.1))
+        )
     }
 
     // MARK: - 工具
