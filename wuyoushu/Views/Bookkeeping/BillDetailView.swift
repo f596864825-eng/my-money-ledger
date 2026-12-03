@@ -25,16 +25,12 @@ struct BillDetailView: View {
 
     @State private var showDeleteConfirm = false
     @State private var showRefundConfirm = false
+    @State private var showFundAccountPicker = false
     @State private var isCommitting = false
     @State private var saveErrorMessage: String?
 
     private var categoryEmoji: String {
         BookkeepingCategory.find(key: editCategoryKey)?.emoji ?? "📦"
-    }
-
-    private var fundAccountEmoji: String {
-        guard !editFundAccountKey.isEmpty else { return "💰" }
-        return FundAccount.find(key: editFundAccountKey)?.emoji ?? "💰"
     }
 
     private var editableCategories: [BookkeepingCategory] {
@@ -303,63 +299,76 @@ struct BillDetailView: View {
         }
     }
 
+    /// 付款方式这一行不能用系统 menu 风格 Picker。
+    /// 宽度不够时它会把标题折成三行（「微信 / · 储蓄卡 / (3529)」），
+    /// 撑高的内容还会溢出行外，直接压到下面「不计入预算」的开关上。
+    /// 改成「一行文字 + 点击弹出选择器」，长名字统一尾部截断，行高恒定。
     private var fundAccountPickerRow: some View {
-        HStack(spacing: 12) {
-            rowIcon("creditcard.fill", color: .warmYellow)
-            Text("付款方式")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Picker("付款方式", selection: $editFundAccountKey) {
-                Text("未设置").tag("")
-                ForEach(fundAccountOptions, id: \.storageKey) { method in
-                    Text("\(method.emoji) \(method.pickerTitle(cardName: method.matchedCard()?.name))").tag(method.storageKey)
-                }
-                // 老记录存的是 wechat / credit 这种旧写法，列表里没有对应项，
-                // 不补一行的话 Picker 会显示成空白
-                if let legacy = legacySelectionForPicker {
-                    Text("\(legacy.emoji) \(legacy.name)").tag(editFundAccountKey)
-                }
+        Button {
+            showFundAccountPicker = true
+        } label: {
+            HStack(spacing: 12) {
+                rowIcon("creditcard.fill", color: .warmYellow)
+
+                Text("付款方式")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+
+                Spacer(minLength: 8)
+
+                Text(fundAccountDisplayText)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(editFundAccountKey.isEmpty ? Color.textSecondary : Color.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.textTertiary)
             }
-            .pickerStyle(.menu)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .buttonStyle(.plain)
         .overlay(alignment: .bottom) {
             Divider().padding(.leading, 56)
         }
+        .sheet(isPresented: $showFundAccountPicker) {
+            PaymentMethodPickerSheet(selectedKey: fundAccountSelectionBinding)
+        }
     }
 
-    private var fundAccountOptions: [PaymentMethod] {
-        // 明细页这里必须给全量（微信·卡 / 支付宝·卡 都列出来），
-        // 否则改一笔账时根本选不到「微信里的那张卡」。
-        PaymentMethod.options(cards: MoneyAccountStore.shared.accounts.creditCards)
+    /// 明细页要能看出「微信里的这张卡」和「支付宝里的这张卡」，所以用带平台前缀的名字
+    private var fundAccountDisplayText: String {
+        guard let method = PaymentMethod.fromStorage(editFundAccountKey) else { return "未设置" }
+        return "\(method.emoji) \(method.pickerTitle(cardName: method.matchedCard()?.name))"
     }
 
-    /// 当前值不在可选项里时，返回它的展示信息，用来占住 Picker 的那一行
-    private var legacySelectionForPicker: FundAccount? {
-        guard !editFundAccountKey.isEmpty else { return nil }
-        guard !fundAccountOptions.contains(where: { $0.storageKey == editFundAccountKey }) else { return nil }
-        return FundAccount.find(key: editFundAccountKey)
+    /// Picker 组件要的是 `String?`，表单里存的是 `String`（空串表示没选）
+    private var fundAccountSelectionBinding: Binding<String?> {
+        Binding(
+            get: { editFundAccountKey.isEmpty ? nil : editFundAccountKey },
+            set: { editFundAccountKey = $0 ?? "" }
+        )
     }
 
+    /// 来源显示成中文。原来这里是个可编辑输入框，直接把存储值 `wechatPay` 露在界面上，
+    /// 既看不懂也容易被改成解析不出来的字符串。
     private var editSourceRow: some View {
-        HStack(spacing: 12) {
-            rowIcon("arrow.left.arrow.right", color: .secondary)
-            Text("来源")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-            Spacer()
-            TextField("手动录入", text: $editBillSource)
-                .font(.system(size: 14))
-                .multilineTextAlignment(.trailing)
-                .foregroundStyle(.primary)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .overlay(alignment: .bottom) {
-            Divider().padding(.leading, 56)
-        }
+        detailRow(
+            systemName: "arrow.left.arrow.right",
+            color: .secondary,
+            label: "来源",
+            value: billSourceDisplayText
+        )
+    }
+
+    private var billSourceDisplayText: String {
+        guard !editBillSource.isEmpty else { return "手动录入" }
+        return BillSource(rawValue: editBillSource)?.displayName ?? editBillSource
     }
 
     private func toggleRow(systemName: String, color: Color, label: String, isOn: Binding<Bool>) -> some View {
@@ -368,12 +377,14 @@ struct BillDetailView: View {
             Text(label)
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
-            Spacer()
+                .fixedSize()
+            Spacer(minLength: 8)
             Toggle("", isOn: isOn)
                 .labelsHidden()
+                .fixedSize()
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
             Divider().padding(.leading, 56)
         }
