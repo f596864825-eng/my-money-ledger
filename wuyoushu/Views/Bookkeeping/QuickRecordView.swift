@@ -402,7 +402,8 @@ struct QuickRecordView: View {
             isNoteFocused = false
             withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                 selectedCategory = category.key
-                selectedSubcategory = nil
+                // 餐饮这类带时段二级的分类，按当前时间先猜一个（中午→午餐），猜错点一下就行
+                selectedSubcategory = SubcategorySuggestion.suggest(for: category, at: date)
             }
             hapticFeedback()
         }) {

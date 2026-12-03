@@ -75,6 +75,35 @@ final class CategoryDataTests: XCTestCase {
         XCTAssertEqual(CategoryGuesser.guess(text: "家政保洁 4 小时", merchant: nil, isIncome: false), "homelife")
     }
 
+    // MARK: - 二级按时间预选
+
+    private func date(hour: Int, minute: Int = 0) -> Date {
+        var components = DateComponents()
+        components.year = 2026
+        components.month = 6
+        components.day = 1
+        components.hour = hour
+        components.minute = minute
+        return Calendar.current.date(from: components)!
+    }
+
+    func test_subcategory_suggestion_follows_meal_time() {
+        let dining = BookkeepingCategory.find(key: "dining")!
+        XCTAssertEqual(SubcategorySuggestion.suggest(for: dining, at: date(hour: 8)), "breakfast")
+        XCTAssertEqual(SubcategorySuggestion.suggest(for: dining, at: date(hour: 12)), "lunch")
+        XCTAssertEqual(SubcategorySuggestion.suggest(for: dining, at: date(hour: 19)), "dinner")
+        XCTAssertEqual(SubcategorySuggestion.suggest(for: dining, at: date(hour: 23)), "midnight")
+    }
+
+    /// 没有时段性二级的分类不能被乱猜。
+    func test_subcategory_suggestion_skips_categories_without_matching_sub() {
+        let transport = BookkeepingCategory.find(key: "transport")!
+        XCTAssertNil(SubcategorySuggestion.suggest(for: transport, at: date(hour: 12)))
+
+        let other = BookkeepingCategory.find(key: "other")!
+        XCTAssertNil(SubcategorySuggestion.suggest(for: other, at: date(hour: 12)))
+    }
+
     /// 房租仍然归居住，不能被「居家生活」抢走。
     func test_rent_still_maps_to_housing() {
         XCTAssertEqual(CategoryGuesser.guess(text: "房租 3500", merchant: nil, isIncome: false), "housing")
