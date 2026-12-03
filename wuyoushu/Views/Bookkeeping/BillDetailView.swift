@@ -29,6 +29,14 @@ struct BillDetailView: View {
     @State private var isCommitting = false
     @State private var saveErrorMessage: String?
 
+    /// 体检页里填的月收入，用来把金额换算成「几天收入」
+    @AppStorage(DiagnosticsDefaults.monthlyIncomeKey) private var monthlyIncome: Double = 0
+
+    private var parsedAmountForCost: Double? {
+        let cleaned = editAmount.replacingOccurrences(of: ",", with: "")
+        return Double(cleaned)
+    }
+
     private var categoryEmoji: String {
         BookkeepingCategory.find(key: editCategoryKey)?.emoji ?? "📦"
     }
@@ -108,6 +116,22 @@ struct BillDetailView: View {
 
     // MARK: - Header
 
+    /// 机会成本：这一行只在体检页填过月收入后才出现。
+    /// 写「天收入」而不是「天工资」，因为有人是月入不是月薪。
+    private func opportunityLine(amount: Double) -> some View {
+        let daily = monthlyIncome / 30
+        let days = OpportunityCost.daysOfLiving(amount: amount, dailySpend: daily)
+        let future = OpportunityCost.futureValue(amount: amount)
+        let dayText = String(format: "%.1f", days)
+        let futureText = String(format: "¥%.0f", future)
+        let line = "≈ " + dayText + " 天收入 · 按年化 6% 放十年是 " + futureText
+        return Text(line)
+            .font(.system(size: 11))
+            .foregroundStyle(Color.textTertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
     private var headerCard: some View {
         VStack(spacing: 12) {
             Text(categoryEmoji)
@@ -124,6 +148,10 @@ struct BillDetailView: View {
                     .monospacedDigit()
             }
             .foregroundStyle(editIsIncome ? Color.profitGreen : .primary)
+
+            if !editIsIncome, monthlyIncome > 0, let amount = parsedAmountForCost, amount > 0 {
+                opportunityLine(amount: amount)
+            }
 
             HStack(spacing: 8) {
                 typeToggleButton(label: "支出", active: !editIsIncome)

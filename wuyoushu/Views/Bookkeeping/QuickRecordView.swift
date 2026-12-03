@@ -1101,6 +1101,10 @@ struct QuickRecordView: View {
     // MARK: - Actions
 
     /// 保存并直接返回（参考AChai的doneAction:isContinuous:直接完成模式）
+    private func categoryNameForImpulse(_ key: String) -> String {
+        BookkeepingCategory.find(key: key)?.localizedName ?? "支出"
+    }
+
     private func saveAndDismiss() {
         guard !isCommittingTransaction else { return }
         let amount = computedTotal
@@ -1158,6 +1162,14 @@ struct QuickRecordView: View {
         }
 
         Haptics.success()
+
+        // 记完就走人，提示留给首页：这里的任何弹窗用户都看不见。
+        // 只登记，不判断大小——阈值要用最近 30 天的日均来算，首页那边有全量数据。
+        if !isIncome && category != "transfer" {
+            let title = note.isEmpty ? (autoDetectedMerchantName ?? categoryNameForImpulse(category)) : note
+            ImpulseStore.remember(transactionID: transaction.id, amount: amount, title: title)
+        }
+
         saveDefaults(category: category)
         updateWidgetData()
 

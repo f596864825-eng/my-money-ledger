@@ -18,6 +18,7 @@ struct FinanceOverviewView: View {
         case history
         case whereabouts
         case paymentMethods
+        case diagnostics
         case detail(NSManagedObjectID)
 
         var id: String {
@@ -28,6 +29,7 @@ struct FinanceOverviewView: View {
             case .history: return "history"
             case .whereabouts: return "whereabouts"
             case .paymentMethods: return "paymentMethods"
+            case .diagnostics: return "diagnostics"
             case .detail(let objectID): return "detail-\(objectID.uriRepresentation().absoluteString)"
             }
         }
@@ -44,6 +46,9 @@ struct FinanceOverviewView: View {
     @State private var saveErrorMessage: String?
     /// 列表里同一时间只允许滑开一行
     @State private var openSwipeRowID: UUID?
+    /// 刚记完的大额支出，用来在首页提醒一次
+    @State private var impulse: ImpulseRecord?
+    @State private var impulseDays: Double = 0
 
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
@@ -60,12 +65,11 @@ struct FinanceOverviewView: View {
                     heroCard
                     quickRecordButton
                     cashAndDebtRow
+                    allowanceStrip
+                    impulseCard
                     recentSection
-                    whereaboutsEntry
-                    paymentMethodsEntry
-                    balanceSection
-                    creditCardSection
-                    debitCardSection
+                    analysisTilesRow
+                    accountsSection
                     cumulativeCard
                 }
                 .padding(.horizontal, pagePadding)
@@ -93,7 +97,15 @@ struct FinanceOverviewView: View {
             .animation(.easeInOut(duration: 0.2), value: deletedBill?.id)
             .persistenceSaveErrorAlert($saveErrorMessage)
         }
-        .onAppear { vm.loadTransactions(from: viewContext) }
+        .onAppear {
+            vm.loadTransactions(from: viewContext)
+            checkImpulse()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)) { _ in
+            // 记账页保存后马上跳回首页，onAppear 不一定会再触发一次，
+            // 所以这里也查一遍，否则大额提醒会漏掉。
+            DispatchQueue.main.async { checkImpulse() }
+        }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .account(let kind):
@@ -117,6 +129,11 @@ struct FinanceOverviewView: View {
             case .paymentMethods:
                 NavigationView {
                     PaymentMethodStatsView()
+                }
+                .navigationViewStyle(.stack)
+            case .diagnostics:
+                NavigationView {
+                    DiagnosticsView()
                 }
                 .navigationViewStyle(.stack)
             case .detail(let objectID):
@@ -421,34 +438,73 @@ struct FinanceOverviewView: View {
         .padding(.top, 4)
     }
 
-    /// 「钱去哪了」入口：不弹窗、不打断，只给一个安静的入口。
-    private var whereaboutsEntry: some View {
-        Button {
+    // MARK: - 今天还能花 / 冷静卡 / 分析入口
+
+    /// 账户区三块放在一起，一是首页的子视图数量别顶到 ViewBuilder 的上限，
+    /// 二是滚动到这一段时它们本来就该是连续的。
+    private var accountsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            balanceSection
+            creditCardSection
+            debitCardSection
+        }
+    }
+
+    /// 首页这张小条和「体检」页用的是同一个算法、同一个预算口径，
+    /// 否则两处数字对不上，用户会以为算错了。
+    private var forecast: CashFlowForecast {
+        CashFlowForecaster.make(
+            entries: vm.snapshots,
+            monthlyBudget: vm.monthlyBudgetTotal > 0 ? vm.monthlyBudgetTotal : nil
+        )
+    }
+
+    private var allowanceStrip: some View {
+        let data = forecast
+
+        return Button {
             Haptics.selection()
-            activeSheet = .whereabouts
+            activeSheet = .diagnostics
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "chart.pie.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.actionPrimary))
-
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("钱去哪了")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.textPrimary)
-                    Text("哪部分是跑不掉的，哪部分是你自己花的")
-                        .font(.system(size: 11))
+                    Text("今天还能花")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.textTertiary)
-                        .lineLimit(1)
+
+                    if data.hasData {
+                        Text(shortMoney(data.todayLeft))
+                            .font(.dsAmount(24))
+                            .foregroundStyle(data.isOver ? Color.semanticWarning : Color.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    } else {
+                        Text("—")
+                            .font(.dsAmount(24))
+                            .foregroundStyle(Color.textTertiary)
+                    }
                 }
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 8)
 
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.textTertiary)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if data.hasData {
+                        Text("本月剩 " + shortMoney(max(data.remaining, 0)))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.textSecondary)
+                            .lineLimit(1)
+                        Text(allowanceCaption(data))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.textTertiary)
+                            .lineLimit(1)
+                    } else {
+                        Text("记满一个月就能算")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -458,41 +514,211 @@ struct FinanceOverviewView: View {
         .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
-    /// 「本月付款方式」入口：每张卡 / 花呗 / 零钱各花了多少。
-    private var paymentMethodsEntry: some View {
-        Button {
-            Haptics.selection()
-            activeSheet = .paymentMethods
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "creditcard.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.brandPrimary500))
+    private func allowanceCaption(_ data: CashFlowForecast) -> String {
+        if data.basis == .budget {
+            return "还有 \(data.daysLeft) 天 · 按月预算"
+        }
+        return "还有 \(data.daysLeft) 天 · 按近三月"
+    }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("本月付款方式")
-                        .font(.system(size: 14, weight: .semibold))
+    /// 大额提醒：只在刚记完、且金额确实超过日常水平时出现一次。
+    /// 不做"二次确认弹窗"，因为记完就该落账，拦着不让记反而烦。
+    @ViewBuilder
+    private var impulseCard: some View {
+        if let record = impulse {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.semanticWarning)
+
+                    Text("刚刚这笔有点大")
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.textPrimary)
-                    Text("每张卡、花呗、零钱各花了多少")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.textTertiary)
-                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        Haptics.selection()
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            impulse = nil
+                        }
+                        ImpulseStore.clear()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color.textTertiary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
                 }
 
-                Spacer(minLength: 6)
+                Text(impulseSentence(record))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.textTertiary)
+                HStack(spacing: 10) {
+                    Button {
+                        Haptics.selection()
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            impulse = nil
+                        }
+                        ImpulseStore.clear()
+                    } label: {
+                        Text("留着")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(Capsule().fill(Color.appCardMutedBackground))
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.97))
+
+                    Button {
+                        revokeImpulse(record)
+                    } label: {
+                        Text("撤销这笔")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.expenseRed)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(Capsule().fill(Color.expenseRed.opacity(0.10)))
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.97))
+                }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .dsCard(radius: DS.Radius.group)
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
+    private func impulseSentence(_ record: ImpulseRecord) -> String {
+        let amount = shortMoney(record.amount)
+        let days = String(format: "%.1f", impulseDays)
+        if impulseDays >= 1 {
+            return amount + " 约等于你 " + days + " 天的生活费。"
+        }
+        let ratio = String(format: "%.1f", max(impulseDays, 0))
+        return amount + " 是你平时一天的 " + ratio + " 倍。"
+    }
+
+    /// 三个分析入口原来占三张卡，一共 180pt，把首页压得很长。
+    /// 改成一行三个小方块，同样的入口只占一半高度。
+    private var analysisTilesRow: some View {
+        HStack(spacing: 8) {
+            analysisTile(
+                icon: "chart.pie.fill",
+                tint: Color.actionPrimary,
+                title: "钱去哪了",
+                subtitle: "底盘 vs 弹性"
+            ) {
+                activeSheet = .whereabouts
+            }
+
+            analysisTile(
+                icon: "creditcard.fill",
+                tint: Color.brandPrimary500,
+                title: "付款方式",
+                subtitle: "每张卡多少"
+            ) {
+                activeSheet = .paymentMethods
+            }
+
+            analysisTile(
+                icon: "waveform.path.ecg",
+                tint: Color.textSecondary,
+                title: "体检",
+                subtitle: "订阅·涨价"
+            ) {
+                activeSheet = .diagnostics
+            }
+        }
+    }
+
+    private func analysisTile(
+        icon: String,
+        tint: Color,
+        title: String,
+        subtitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(tint))
+
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+
+                Text(subtitle)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.textTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dsCard(radius: DS.Radius.group)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
+        .frame(maxWidth: .infinity)
+    }
+
+    private func shortMoney(_ value: Double) -> String {
+        if abs(value - value.rounded()) < 0.01 {
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            formatter.maximumFractionDigits = 0
+            let number = formatter.string(from: NSNumber(value: value)) ?? "\(Int(value))"
+            return "¥" + number
+        }
+        return String(format: "¥%.2f", value)
+    }
+
+    // MARK: - 大额提醒的数据
+
+    private func checkImpulse() {
+        guard let record = ImpulseStore.takeRecent() else { return }
+
+        let average = ImpulseGuard.dailyAverage(from: vm.snapshots)
+        guard ImpulseGuard.shouldWarn(amount: record.amount, dailyAverage: average) else {
+            ImpulseStore.clear()
+            return
+        }
+
+        impulseDays = average > 0 ? record.amount / average : 0
+        withAnimation(.easeInOut(duration: 0.2)) {
+            impulse = record
+        }
+    }
+
+    private func revokeImpulse(_ record: ImpulseRecord) {
+        let request: NSFetchRequest<BookkeepingTransaction> = BookkeepingTransaction.fetchRequest()
+        request.predicate = NSPredicate(format: "id == %@", record.transactionID as NSUUID)
+
+        if let found = try? viewContext.fetch(request).first {
+            viewContext.delete(found)
+            if let error = PersistenceSaveCoordinator.save(viewContext) {
+                saveErrorMessage = error
+                return
+            }
+        }
+
+        ImpulseStore.clear()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            impulse = nil
+        }
+        Haptics.soft()
     }
 
     private func recentRow(_ item: RecentTransactionItem) -> some View {

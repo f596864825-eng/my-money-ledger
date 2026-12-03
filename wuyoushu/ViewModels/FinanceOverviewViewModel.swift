@@ -29,6 +29,10 @@ final class FinanceOverviewViewModel: ObservableObject {
     @Published var cumulativeNet: Double = 0
     @Published var accounts: MoneyAccounts = .default
     @Published var recentTransactions: [RecentTransactionItem] = []
+    /// 全部流水的轻量快照，供「今天还能花多少」这类诊断算法使用
+    @Published var snapshots: [EntrySnapshot] = []
+    /// 本月预算合计（没设就是 0）
+    @Published var monthlyBudgetTotal: Double = 0
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -80,6 +84,11 @@ final class FinanceOverviewViewModel: ObservableObject {
             monthExpense = monthTx.filter(\.contributesToExpense).reduce(0) { $0 + $1.normalizedAmount }
             monthNet = monthIncome - monthExpense
 
+            // 诊断算法需要一份脱离 CoreData 的快照，顺带把本月预算一起取出来，
+            // 首页那张「今天还能花」才能和记账页看到的是同一个口径。
+            snapshots = all.map { EntrySnapshot(transaction: $0) }
+            monthlyBudgetTotal = Self.budgetTotal(context: context, month: startOfMonth)
+
             // 最近记账：按发生日期倒序，同一天按创建时间倒序
             let recent = all
                 .sorted { lhs, rhs in
@@ -107,7 +116,16 @@ final class FinanceOverviewViewModel: ObservableObject {
             monthExpense = 0
             monthNet = 0
             recentTransactions = []
+            snapshots = []
+            monthlyBudgetTotal = 0
         }
+    }
+
+    private static func budgetTotal(context: NSManagedObjectContext, month: Date) -> Double {
+        let request: NSFetchRequest<BudgetEntry> = BudgetEntry.fetchRequest()
+        request.predicate = NSPredicate(format: "month == %@", month as NSDate)
+        guard let entries = try? context.fetch(request) else { return 0 }
+        return entries.reduce(0.0) { $0 + $1.monthlyAmount }
     }
 
     private static func displayTitle(for tx: BookkeepingTransaction) -> String {
