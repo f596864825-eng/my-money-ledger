@@ -736,6 +736,35 @@ final class PaymentMethodTests: XCTestCase {
         )
     }
 
+    /// 统计页的「零钱 / 余额」行要能拿到平台，才能画微信/支付宝的徽标。
+    func test_balance_group_carries_platform_for_badge() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 30, fundAccountKey: "wechat|balance"),
+            .init(amount: 20, fundAccountKey: "alipay|balance")
+        ])
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(Set(rows.compactMap { $0.platform }), [.wechat, .alipay])
+    }
+
+    /// 信用卡的 key 是 credit|1234，微信和支付宝共用一张卡，给不出唯一平台，
+    /// 这时候不能瞎画一个徽标。
+    func test_credit_group_has_no_platform_badge() {
+        let rows = PaymentMethodAggregator.aggregate([
+            .init(amount: 30, fundAccountKey: "wechat|credit|1234"),
+            .init(amount: 20, fundAccountKey: "alipay|credit|1234")
+        ])
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertNil(rows.first?.platform)
+        XCTAssertEqual(rows.first?.platformAmounts.count, 2)
+    }
+
+    /// 四个平台都要有徽标配色，缺一个界面上就会是空白方块。
+    func test_every_platform_has_badge_gradient() {
+        for platform in PaymentPlatform.allCases {
+            XCTAssertEqual(platform.badgeGradient.count, 2, "\(platform.rawValue) 缺少徽标配色")
+        }
+    }
+
     /// 微信 + 花呗是非法组合，历史脏数据也要在读取时纠正成零钱。
     func test_wechat_huabei_is_reconciled_to_balance() {
         XCTAssertEqual(PaymentMethod(platform: .wechat, tool: .huabei).storageKey, "wechat|balance")

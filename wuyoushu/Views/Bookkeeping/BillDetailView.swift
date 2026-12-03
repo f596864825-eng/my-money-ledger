@@ -344,12 +344,18 @@ struct BillDetailView: View {
 
                 Spacer(minLength: 8)
 
-                Text(fundAccountDisplayText)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(editFundAccountKey.isEmpty ? Color.textSecondary : Color.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack(spacing: 5) {
+                    // 平台徽标换成各家的图标；名字里不再塞 emoji，省下来的宽度留给卡名
+                    if let method = PaymentMethod.fromStorage(editFundAccountKey) {
+                        PaymentPlatformBadge(platform: method.platform, size: 15)
+                    }
+                    Text(fundAccountDisplayText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(editFundAccountKey.isEmpty ? Color.textSecondary : Color.primary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .semibold))
@@ -371,7 +377,7 @@ struct BillDetailView: View {
     /// 明细页要能看出「微信里的这张卡」和「支付宝里的这张卡」，所以用带平台前缀的名字
     private var fundAccountDisplayText: String {
         guard let method = PaymentMethod.fromStorage(editFundAccountKey) else { return "未设置" }
-        return "\(method.emoji) \(method.pickerTitle(cardName: method.matchedCard()?.name))"
+        return method.pickerTitle(cardName: method.matchedCard()?.name)
     }
 
     /// Picker 组件要的是 `String?`，表单里存的是 `String`（空串表示没选）

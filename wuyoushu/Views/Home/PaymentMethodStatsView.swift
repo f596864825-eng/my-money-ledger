@@ -262,10 +262,16 @@ struct PaymentMethodStatsView: View {
         let ratio = maxAmount > 0 ? max(min(item.amount / maxAmount, 1), 0) : 0
 
         return HStack(spacing: 12) {
-            Text(item.emoji)
-                .font(.system(size: 18))
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.appPillBackground))
+            Group {
+                if let platform = item.platform {
+                    PaymentPlatformBadge(platform: platform, size: 22)
+                } else {
+                    Text(item.emoji)
+                        .font(.system(size: 18))
+                }
+            }
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(Color.appPillBackground))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title)

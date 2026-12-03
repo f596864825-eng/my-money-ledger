@@ -487,6 +487,9 @@ struct PaymentMethodAggregate: Identifiable {
     let title: String
     let emoji: String
     let tool: PaymentTool?
+    /// 只有「零钱 / 余额」这种按平台分组出来的行才带平台，用来画 App 徽标。
+    /// 信用卡行的 key 是 `credit|1234`，微信和支付宝共用一张卡，这里给不出唯一平台。
+    var platform: PaymentPlatform? = nil
     var amount: Double = 0
     var count: Int = 0
     /// 同一张卡可能微信付过、支付宝也付过，这里记下各平台分别花了多少
@@ -531,7 +534,8 @@ enum PaymentMethodAggregator {
                 key: key,
                 title: title,
                 emoji: emoji,
-                tool: method?.tool
+                tool: method?.tool,
+                platform: method.flatMap { $0.tool == .balance ? $0.platform : nil }
             )
             row.amount += entry.amount
             row.count += 1

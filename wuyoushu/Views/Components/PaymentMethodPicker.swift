@@ -127,9 +127,9 @@ struct PaymentMethodPickerSheet: View {
                 platform = item
             }
         } label: {
-            HStack(spacing: 5) {
-                Text(item.emoji)
-                    .font(.system(size: 13))
+            HStack(spacing: 6) {
+                // 用各家 App 图标的观感，一眼看出钱是从哪个 App 出去的
+                PaymentPlatformBadge(platform: item, size: 18, showsRing: isOn)
                 Text(item.displayName)
                     .font(.system(size: 13, weight: isOn ? .semibold : .regular))
             }
@@ -160,9 +160,7 @@ struct PaymentMethodPickerSheet: View {
             dismiss()
         } label: {
             HStack(spacing: 12) {
-                Text(method.emoji)
-                    .font(.system(size: 16))
-                    .frame(width: 30, height: 30)
+                PaymentMethodGlyph(method: method)
                     .background(Circle().fill(Color.appPillBackground))
 
                 VStack(alignment: .leading, spacing: 2) {

@@ -593,8 +593,13 @@ struct QuickRecordView: View {
             setSheet(.payment, active: true)
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "creditcard")
-                    .font(.system(size: 11))
+                // 选过就显示那个 App 的徽标，没选才退回一张卡片的通用图标
+                if let method {
+                    PaymentPlatformBadge(platform: method.platform, size: 13)
+                } else {
+                    Image(systemName: "creditcard")
+                        .font(.system(size: 11))
+                }
                 Text(title)
                     .font(.system(size: 12, weight: isSet ? .medium : .regular))
                     .lineLimit(1)
