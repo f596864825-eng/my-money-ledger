@@ -157,7 +157,6 @@ struct DiagnosticsView: View {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(Color.textSecondary)
-                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("还算不出来")
@@ -236,7 +235,6 @@ struct DiagnosticsView: View {
                 Text("净资产 " + money(freedom.netWorth) + " ÷ 目标 " + money(target) + "（25 倍年支出）")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.textTertiary)
-                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Divider().background(Color.borderSoft)

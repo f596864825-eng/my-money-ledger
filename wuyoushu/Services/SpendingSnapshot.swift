@@ -68,19 +68,24 @@ struct EntrySnapshot {
         return BookkeepingCategory.find(key: categoryKey)?.localizedName ?? "支出"
     }
 
-    /// 跨月比对用的身份键。
-    /// 同一家店在账单里可能写成「星巴克」和「星巴克咖啡（上海）有限公司」，
-    /// 但真正麻烦的是「星巴克 星巴克」这种带空格的，去掉空格标点后就能落在一起。
+    /// 跨月比对用的身份键：商户 > 备注。
+    /// 订阅识别用它，宁可宽松一点也要把账认出来。
     var identityKey: String? {
-        if let merchant = trimmed(merchantName) {
-            let key = Self.normalize(merchant)
-            if key.count >= 2 { return key }
-        }
+        if let key = merchantKey { return key }
         if let note = trimmed(note) {
             let key = Self.normalize(note)
             if key.count >= 2 { return key }
         }
         return nil
+    }
+
+    /// 只认商户名的身份键。
+    /// 涨价分析必须用它：备注「午饭」会把所有店的午饭并成一家，
+    /// 算出来的「涨价 40%」只是换了一家更贵的店，不是真的涨。
+    var merchantKey: String? {
+        guard let merchant = trimmed(merchantName) else { return nil }
+        let key = Self.normalize(merchant)
+        return key.count >= 2 ? key : nil
     }
 
     private func trimmed(_ raw: String?) -> String? {

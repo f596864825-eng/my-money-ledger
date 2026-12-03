@@ -84,5 +84,6 @@ jobs:
             -only-testing:AssetLifeTests/VoiceBillParserTests \
             -only-testing:AssetLifeTests/WhereaboutsAnalyzerTests \
             -only-testing:AssetLifeTests/PaymentMethodTests \
+            -only-testing:AssetLifeTests/SpendingDiagnosticsTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO

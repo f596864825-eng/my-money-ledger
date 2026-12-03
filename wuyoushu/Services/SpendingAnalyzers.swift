@@ -370,10 +370,10 @@ enum InflationAnalyzer {
         var recentByMerchant: [String: [EntrySnapshot]] = [:]
         var previousByMerchant: [String: [EntrySnapshot]] = [:]
         for entry in recent {
-            if let key = entry.identityKey { recentByMerchant[key, default: []].append(entry) }
+            if let key = entry.merchantKey { recentByMerchant[key, default: []].append(entry) }
         }
         for entry in previous {
-            if let key = entry.identityKey { previousByMerchant[key, default: []].append(entry) }
+            if let key = entry.merchantKey { previousByMerchant[key, default: []].append(entry) }
         }
 
         var shifts: [MerchantPriceShift] = []
