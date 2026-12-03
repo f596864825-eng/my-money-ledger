@@ -136,13 +136,8 @@ struct CreditCard: Codable, Identifiable, Hashable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
         // 老备份里没有 last4，缺了就当没填，不要因此让整张卡解不出来
         last4 = PaymentMethod.normalizedLast4(try c.decodeIfPresent(String.self, forKey: .last4))
-        // 老备份里也没有 kind，那时候只有信用卡
-        if let decoded = try? c.decodeIfPresent(BankCardKind.self, forKey: .kind),
-           let value = decoded {
-            kind = value
-        } else {
-            kind = .credit
-        }
+        // 老备份里也没有 kind，那时候只有信用卡；字段缺失或值不认识都退回信用卡
+        kind = (try? c.decode(BankCardKind.self, forKey: .kind)) ?? .credit
     }
 }
 
