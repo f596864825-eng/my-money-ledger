@@ -416,6 +416,8 @@ struct AssetLifeApp: App {
     @StateObject private var persistenceController = PersistenceController.shared
     @StateObject private var theme = ThemeManager.shared
 
+    @StateObject private var toastCenter = ToastCenter.shared
+
     @State private var screenshotBanner: ScreenshotBannerData?
     @State private var hasScheduledConsumption = false
     @State private var hasDonatedLegacyActivities = false
@@ -462,7 +464,15 @@ struct AssetLifeApp: App {
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
+
+                if let toast = toastCenter.message {
+                    ToastPill(message: toast)
+                        .zIndex(1000)
+                        .padding(.top, screenshotBanner == nil ? 8 : 76)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .animation(.easeOut(duration: 0.22), value: toastCenter.message)
             .onAppear {
                 if #available(iOS 16.0, *) {
                     AssetLifeShortcuts.updateAppShortcutParameters()

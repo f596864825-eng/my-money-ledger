@@ -166,9 +166,8 @@ struct QuickRecordView: View {
         if isTransfer {
             return [BookkeepingCategory(key: "transfer", name: "转账", emoji: "↗️", colorHex: "546E7A", subcategories: [])]
         }
-        let builtIn: [BookkeepingCategory] = isIncome ? BookkeepingCategory.incomeCategories : BookkeepingCategory.expenseCategories
-        let customs: [BookkeepingCategory] = (isIncome ? customCategoryStore.incomeCategories : customCategoryStore.expenseCategories).map { $0.toBookkeepingCategory() }
-        return builtIn + customs
+        // 排序、隐藏、自定义分类、二级扩展都在 CategoryTree 里合并，调用方不用再拼一遍
+        return CategoryTree.categories(isIncome: isIncome)
     }
 
     var body: some View {
@@ -345,9 +344,12 @@ struct QuickRecordView: View {
             hapticFeedback()
         }) {
             VStack(spacing: 5) {
-                Text(category.emoji)
-                    .font(.system(size: categoryEmojiFontSize))
-                    .frame(width: categoryIconSize, height: categoryIconSize)
+                CategoryIconView(
+                    key: category.key,
+                    emoji: category.emoji,
+                    size: categoryEmojiFontSize * 0.9
+                )
+                .frame(width: categoryIconSize, height: categoryIconSize)
                     .background(
                         Circle()
                             .fill(Color(hex: category.colorHex))

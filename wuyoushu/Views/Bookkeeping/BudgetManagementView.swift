@@ -266,8 +266,9 @@ struct BudgetManagementView: View {
                 Section(header: Text("选择分类")) {
                     Picker("分类", selection: $newCategoryKey) {
                         Text("请选择").tag("")
-                        ForEach(BookkeepingCategory.expenseCategories) { cat in
-                            Text("\(cat.emoji) \(cat.name)").tag(cat.key)
+                        ForEach(CategoryTree.categories(isIncome: false)) { cat in
+                            CategoryLabel.text(key: cat.key, emoji: cat.emoji, name: cat.localizedName)
+                                .tag(cat.key)
                         }
                     }
                 }
@@ -345,6 +346,7 @@ struct BudgetManagementView: View {
             viewModel.loadBudget(from: viewContext)
             newCategoryKey = ""
             newAmount = ""
+            ToastCenter.shared.show("预算已保存")
             return true
         }
         saveErrorMessage = error

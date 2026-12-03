@@ -350,6 +350,7 @@ struct CreditCardEditorView: View {
             store.addCreditCard(newCard)
         }
         Haptics.success()
+        ToastCenter.shared.saved(isEditing ? "已保存" : "已添加")
         dismiss()
     }
 }

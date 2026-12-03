@@ -369,8 +369,7 @@ struct CategoryPickerView: View {
             }
         }) {
             HStack(spacing: 4) {
-                Text(category.emoji)
-                    .font(.caption)
+                CategoryIconView(key: category.key, emoji: category.emoji, size: 12, weight: .semibold)
                 Text(category.localizedName)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
@@ -398,8 +397,7 @@ struct CategoryPickerView: View {
             }
         }) {
             VStack(spacing: 4) {
-                Text(category.emoji)
-                    .font(.system(size: 24))
+                CategoryIconView(key: category.key, emoji: category.emoji, size: 21)
                     .frame(width: 44, height: 44)
                     .background(
                         Circle()
@@ -434,8 +432,7 @@ struct CategoryPickerView: View {
             }
         }) {
             VStack(spacing: 3) {
-                Text(sub.emoji)
-                    .font(.system(size: 22))
+                CategoryIconView(key: sub.key, emoji: sub.emoji, size: 19)
                     .frame(width: 40, height: 40)
                     .background(
                         Circle()

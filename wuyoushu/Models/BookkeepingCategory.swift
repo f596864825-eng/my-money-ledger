@@ -8,7 +8,11 @@ struct BookkeepingSubcategory: Identifiable, Hashable {
     var id: String { key }
 
     var localizedName: String {
-        L10n.tr(name)
+        // 二级分类同样只改显示层
+        if let override = CategoryPreferencesStore.shared.displayName(for: key) {
+            return override
+        }
+        return L10n.tr(name)
     }
 }
 
@@ -173,7 +177,14 @@ struct BookkeepingCategory: Identifiable, Hashable {
         if let custom = CustomCategoryStore.shared.find(key: key) {
             return custom.toBookkeepingCategory()
         }
-        return allExpenseMap[key] ?? allIncomeMap[key]
+        if let parent = allExpenseMap[key] ?? allIncomeMap[key] {
+            return parent
+        }
+        // 用户自己加的二级分类，归到它的一级分类下
+        if let sub = CategoryPreferencesStore.shared.customSubcategories.first(where: { $0.key == key }) {
+            return allExpenseMap[sub.parentKey] ?? allIncomeMap[sub.parentKey]
+        }
+        return nil
     }
 
     static func findSubcategory(key: String) -> BookkeepingSubcategory? {
@@ -182,6 +193,91 @@ struct BookkeepingCategory: Identifiable, Hashable {
                 return sub
             }
         }
+        if let extra = CategoryPreferencesStore.shared.customSubcategories.first(where: { $0.key == key }) {
+            return BookkeepingSubcategory(key: extra.key, name: extra.name, emoji: extra.emoji)
+        }
         return nil
+    }
+}
+
+/// 分类树：把内置分类、自定义分类、用户加的二级分类、以及排序/隐藏规则合并成一份
+/// 可以直接拿来渲染的列表。所有选择器和统计入口都应该走这里，而不是直接读
+/// `BookkeepingCategory.expenseCategories` —— 后者是不带用户偏好的原始数据。
+enum CategoryTree {
+
+    private static var store: CategoryPreferencesStore { .shared }
+
+    /// 选择器用：已隐藏的不要。
+    static func categories(isIncome: Bool) -> [BookkeepingCategory] {
+        allCategories(isIncome: isIncome).filter { !store.isHidden($0.key) }
+    }
+
+    /// 管理页用：含隐藏项，否则隐藏了就再也找不到开关了。
+    static func allCategories(isIncome: Bool) -> [BookkeepingCategory] {
+        var base = isIncome ? BookkeepingCategory.incomeCategories : BookkeepingCategory.expenseCategories
+
+        for custom in CustomCategoryStore.shared.categories where custom.isIncome == isIncome {
+            let key = custom.categoryKey
+            if !base.contains(where: { $0.key == key }) {
+                base.append(custom.toBookkeepingCategory())
+            }
+        }
+
+        // 先按原始顺序记住位置，作为没设过顺序的兜底，保证排序稳定
+        var indexed: [(Int, BookkeepingCategory)] = base.enumerated().map { ($0.offset, $0.element) }
+
+        indexed = indexed.map { pair in
+            let (index, category) = pair
+            return (index, categoryWithResolvedSubcategories(category))
+        }
+
+        indexed.sort { lhs, rhs in
+            let lo = store.order(of: lhs.1.key) ?? lhs.0
+            let ro = store.order(of: rhs.1.key) ?? rhs.0
+            if lo != ro { return lo < ro }
+            return lhs.0 < rhs.0
+        }
+
+        return indexed.map { $0.1 }
+    }
+
+    /// 某个分类下可选的二级分类（已过滤隐藏、已排序）。
+    static func subcategories(of category: BookkeepingCategory) -> [BookkeepingCategory] {
+        categoryWithResolvedSubcategories(category).subcategories
+    }
+
+    static func subcategories(ofKey key: String) -> [BookkeepingSubcategory] {
+        guard let category = find(key: key) else { return [] }
+        return subcategories(of: category)
+    }
+
+    private static func categoryWithResolvedSubcategories(_ category: BookkeepingCategory) -> BookkeepingCategory {
+        var subs = category.subcategories
+
+        for extra in store.subcategories(parentKey: category.key) {
+            if !subs.contains(where: { $0.key == extra.key }) {
+                subs.append(BookkeepingSubcategory(key: extra.key, name: extra.name, emoji: extra.emoji))
+            }
+        }
+
+        // 稳定排序：设过顺序的按顺序，没设过的排在后面并保持原顺序
+        var indexed = subs.enumerated().map { ($0.offset, $0.element) }
+        indexed.sort { lhs, rhs in
+            let lo = store.order(of: lhs.1.key) ?? (1000 + lhs.0)
+            let ro = store.order(of: rhs.1.key) ?? (1000 + rhs.0)
+            return lo < ro
+        }
+
+        let visible = indexed
+            .map { $0.1 }
+            .filter { !store.isHidden($0.key) }
+
+        return BookkeepingCategory(
+            key: category.key,
+            name: category.name,
+            emoji: category.emoji,
+            colorHex: category.colorHex,
+            subcategories: visible
+        )
     }
 }

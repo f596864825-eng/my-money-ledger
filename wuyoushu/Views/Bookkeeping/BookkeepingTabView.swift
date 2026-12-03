@@ -22,6 +22,7 @@ struct BookkeepingTabView: View {
     @State private var transactionType: TransactionType = .expense
     @State private var notInBudget: Bool = false
     @State private var saveErrorMessage: String?
+    @State private var showCategoryManagement = false
 
     private var isIncome: Bool { transactionType == .income }
     private var isTransfer: Bool { transactionType == .transfer }
@@ -52,7 +53,7 @@ struct BookkeepingTabView: View {
         if isTransfer {
             return [BookkeepingCategory(key: "transfer", name: "转账", emoji: "↗️", colorHex: "546E7A", subcategories: [])]
         }
-        return BookkeepingCategory.expenseCategories
+        return CategoryTree.categories(isIncome: false)
     }
 
     var body: some View {
@@ -78,6 +79,19 @@ struct BookkeepingTabView: View {
             }
             .background(Color.appPageBackground)
             .navigationTitle("记账")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showCategoryManagement = true
+                    } label: {
+                        Image(systemName: "square.grid.2x2")
+                    }
+                    .accessibilityLabel("分类管理")
+                }
+            }
+            .sheet(isPresented: $showCategoryManagement) {
+                CategoryManagementView()
+            }
             .onAppear {
                 loadDefaults()
             }
@@ -262,8 +276,7 @@ struct BookkeepingTabView: View {
             hapticFeedback()
         }) {
             VStack(spacing: 4) {
-                Text(category.emoji)
-                    .font(.system(size: 24))
+                CategoryIconView(key: category.key, emoji: category.emoji, size: 21)
                     .frame(width: 44, height: 44)
                     .background(
                         Circle()

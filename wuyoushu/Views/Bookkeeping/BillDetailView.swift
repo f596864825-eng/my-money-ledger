@@ -42,7 +42,7 @@ struct BillDetailView: View {
     }
 
     private var editableCategories: [BookkeepingCategory] {
-        editIsIncome ? BookkeepingCategory.incomeCategories : BookkeepingCategory.expenseCategories
+        CategoryTree.categories(isIncome: editIsIncome)
     }
 
     private var canSave: Bool {
@@ -303,8 +303,7 @@ struct BillDetailView: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(Color.warmTeal.opacity(0.2), lineWidth: 0.6)
                     )
-                Text(categoryEmoji)
-                    .font(.system(size: 14))
+                CategoryIconView(key: editCategoryKey, emoji: categoryEmoji, size: 15)
             }
             .frame(width: 28, height: 28)
 
@@ -314,7 +313,7 @@ struct BillDetailView: View {
             Spacer()
             Picker("类目", selection: $editCategoryKey) {
                 ForEach(editableCategories, id: \.key) { category in
-                    Text("\(category.emoji) \(category.localizedName)")
+                    CategoryLabel.text(key: category.key, emoji: category.emoji, name: category.localizedName)
                         .tag(category.key)
                 }
             }
@@ -520,6 +519,13 @@ struct BillDetailView: View {
 
         saveErrorMessage = PersistenceSaveCoordinator.save(viewContext)
         isCommitting = false
+
+        // 老问题：保存成功却停在原页，用户根本分不清有没有存上。
+        // 写库成功就直接关掉，并给一条轻提示；失败则留在页面弹错误。
+        if saveErrorMessage == nil {
+            ToastCenter.shared.saved("已保存")
+            dismiss()
+        }
     }
 
     private func deleteTransaction() {
@@ -535,6 +541,7 @@ struct BillDetailView: View {
             return
         }
         self.transaction = nil
+        ToastCenter.shared.show("已删除")
         dismiss()
     }
 
@@ -564,6 +571,7 @@ struct BillDetailView: View {
             isCommitting = false
             return
         }
+        ToastCenter.shared.show("已生成退款记录")
         dismiss()
     }
 }

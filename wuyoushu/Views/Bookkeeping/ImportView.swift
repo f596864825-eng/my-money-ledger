@@ -453,7 +453,7 @@ struct ImportView: View {
                                     .font(.subheadline)
                                 Spacer()
                                 if let cat = result.matchedCategory {
-                                    Text("\(cat.emoji) \(cat.localizedName)")
+                                    CategoryLabel.text(key: cat.key, emoji: cat.emoji, name: cat.localizedName)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 } else {
@@ -483,9 +483,11 @@ struct ImportView: View {
             Spacer()
 
             Menu {
-                ForEach(BookkeepingCategory.expenseCategories + BookkeepingCategory.incomeCategories) { cat in
-                    Button("\(cat.emoji) \(cat.localizedName)") {
+                ForEach(CategoryTree.categories(isIncome: false) + CategoryTree.categories(isIncome: true)) { cat in
+                    Button(action: {
                         viewModel.setMapping(for: unmatched.originalName, categoryKey: cat.key)
+                    }) {
+                        CategoryLabel.text(key: cat.key, emoji: cat.emoji, name: cat.localizedName)
                     }
                 }
             } label: {
