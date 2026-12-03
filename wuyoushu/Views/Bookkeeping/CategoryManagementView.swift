@@ -260,16 +260,11 @@ struct CategoryDetailView: View {
             .navigationTitle(category?.localizedName ?? "分类")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("返回") {
-                        commitName()
-                        dismiss()
-                    }
-                }
+                // 开关、图标、二级分类都是即时生效的，改名靠 onSubmit / onDisappear 提交，
+                // 所以只留一个「完成」，不要「返回 + 保存」两个按钮互相重复。
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("保存") {
+                    Button("完成") {
                         commitName()
-                        ToastCenter.shared.saved()
                         dismiss()
                     }
                     .font(.body.weight(.semibold))

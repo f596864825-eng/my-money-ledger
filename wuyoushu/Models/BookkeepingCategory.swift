@@ -184,6 +184,11 @@ struct BookkeepingCategory: Identifiable, Hashable {
         if let sub = CategoryPreferencesStore.shared.customSubcategories.first(where: { $0.key == key }) {
             return allExpenseMap[sub.parentKey] ?? allIncomeMap[sub.parentKey]
         }
+        // 分类被删了，但它名下的历史记录还挂着旧 key：显示成「其他」，
+        // 不能把 custom_<uuid> 这种内部编号甩到账单上。
+        if key.hasPrefix("custom_") {
+            return allExpenseMap["other"]
+        }
         return nil
     }
 
