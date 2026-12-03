@@ -46,7 +46,7 @@ enum CategoryMigration {
 
     // MARK: - 明细
 
-    private func normalize(_ name: String, isIncome: Bool) -> String {
+    private static func normalize(_ name: String, isIncome: Bool) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: " ", with: "")
         return (isIncome ? "in|" : "out|") + trimmed.lowercased()
