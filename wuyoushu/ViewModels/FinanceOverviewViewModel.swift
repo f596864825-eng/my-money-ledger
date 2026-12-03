@@ -9,6 +9,8 @@ struct RecentTransactionItem: Identifiable {
     let objectID: NSManagedObjectID
     let title: String
     let emoji: String
+    /// 用来渲染线条图标；老的 emoji 仍作为兜底
+    let categoryKey: String
     let dateText: String
     /// 付款方式，例如「微信·招行信用卡(1234)」；没记就是 nil
     let paymentText: String?
@@ -103,6 +105,7 @@ final class FinanceOverviewViewModel: ObservableObject {
                     objectID: tx.objectID,
                     title: title,
                     emoji: tx.categoryEmoji,
+                    categoryKey: tx.categoryKey,
                     dateText: Self.dateText(for: tx.date),
                     paymentText: FundAccount.displayName(forKey: tx.fundAccountKey),
                     amountText: tx.amountDisplayText,

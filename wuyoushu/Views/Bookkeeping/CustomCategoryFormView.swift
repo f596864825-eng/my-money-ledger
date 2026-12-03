@@ -121,7 +121,7 @@ struct CustomCategoryFormView: View {
             } else if let iconSymbol, CategoryIconCatalog.exists(iconSymbol) {
                 Image(systemName: iconSymbol)
                     .font(.system(size: size * 0.46, weight: .regular))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(CategoryIconView.inkOnLight)
             } else {
                 Text(selectedEmoji)
                     .font(.system(size: size * 0.52))

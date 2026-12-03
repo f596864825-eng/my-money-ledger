@@ -11,6 +11,11 @@ struct CategoryIconView: View {
     var weight: Font.Weight = .regular
     /// 不给就用系统前景色，白天黑、夜间白，跟着皮肤走。
     var tint: Color?
+    /// 画在浅色圆形底上时要打开：底色是固定的浅色，深色皮肤下再用白线就看不见了。
+    var onLightBackground: Bool = false
+
+    /// 浅底上的墨色，固定不随皮肤变。
+    static let inkOnLight = Color(hex: "2B2B2E")
 
     @ObservedObject private var preferences = CategoryPreferencesStore.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -23,7 +28,7 @@ struct CategoryIconView: View {
             } else if let symbol = resolvedSymbol {
                 Image(systemName: symbol)
                     .font(.system(size: size, weight: weight))
-                    .foregroundStyle(tint ?? Color.primary)
+                    .foregroundStyle(resolvedTint)
                     .frame(width: size, height: size)
             } else {
                 Text(emoji)
@@ -32,6 +37,11 @@ struct CategoryIconView: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private var resolvedTint: Color {
+        if let tint { return tint }
+        return onLightBackground ? CategoryIconView.inkOnLight : Color.primary
     }
 
     private var resolvedSymbol: String? {

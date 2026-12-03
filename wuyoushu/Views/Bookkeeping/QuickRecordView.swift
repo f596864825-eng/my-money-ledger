@@ -347,7 +347,8 @@ struct QuickRecordView: View {
                 CategoryIconView(
                     key: category.key,
                     emoji: category.emoji,
-                    size: categoryEmojiFontSize * 0.9
+                    size: categoryEmojiFontSize * 0.9,
+                    onLightBackground: true
                 )
                 .frame(width: categoryIconSize, height: categoryIconSize)
                     .background(

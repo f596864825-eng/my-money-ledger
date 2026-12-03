@@ -276,7 +276,7 @@ struct BookkeepingTabView: View {
             hapticFeedback()
         }) {
             VStack(spacing: 4) {
-                CategoryIconView(key: category.key, emoji: category.emoji, size: 21)
+                CategoryIconView(key: category.key, emoji: category.emoji, size: 21, onLightBackground: true)
                     .frame(width: 44, height: 44)
                     .background(
                         Circle()

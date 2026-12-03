@@ -242,12 +242,12 @@ enum CategoryTree {
     }
 
     /// 某个分类下可选的二级分类（已过滤隐藏、已排序）。
-    static func subcategories(of category: BookkeepingCategory) -> [BookkeepingCategory] {
+    static func subcategories(of category: BookkeepingCategory) -> [BookkeepingSubcategory] {
         categoryWithResolvedSubcategories(category).subcategories
     }
 
     static func subcategories(ofKey key: String) -> [BookkeepingSubcategory] {
-        guard let category = find(key: key) else { return [] }
+        guard let category = BookkeepingCategory.find(key: key) else { return [] }
         return subcategories(of: category)
     }
 

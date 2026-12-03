@@ -723,8 +723,7 @@ struct FinanceOverviewView: View {
 
     private func recentRow(_ item: RecentTransactionItem) -> some View {
         HStack(spacing: 12) {
-            Text(item.emoji)
-                .font(.system(size: 15))
+            CategoryIconView(key: item.categoryKey, emoji: item.emoji, size: 15)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Color.brandPrimary500.opacity(0.10)))
 

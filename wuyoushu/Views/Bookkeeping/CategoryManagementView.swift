@@ -91,7 +91,7 @@ struct CategoryManagementView: View {
             editingKey = category.key
         } label: {
             HStack(spacing: 12) {
-                CategoryIconView(key: category.key, emoji: category.emoji, size: 20)
+                CategoryIconView(key: category.key, emoji: category.emoji, size: 20, onLightBackground: true)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(Color(hex: category.colorHex)))
 
@@ -163,7 +163,8 @@ struct CategoryDetailView: View {
                         CategoryIconView(
                             key: categoryKey,
                             emoji: category?.emoji ?? "📦",
-                            size: 24
+                            size: 24,
+                            onLightBackground: true
                         )
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Color(hex: category?.colorHex ?? "F5F5F5")))

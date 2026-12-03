@@ -713,8 +713,7 @@ struct DiagnosticsView: View {
         let changed = item.current == nil || abs((item.current ?? 0) - item.suggested) > 0.5
 
         return HStack(spacing: 10) {
-            Text(item.emoji)
-                .font(.system(size: 14))
+            CategoryIconView(key: item.categoryKey, emoji: item.emoji, size: 13)
                 .frame(width: 22)
 
             Text(item.title)

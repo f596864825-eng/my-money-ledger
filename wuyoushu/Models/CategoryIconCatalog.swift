@@ -186,12 +186,133 @@ enum CategoryIconCatalog {
         ])
     ]
 
+
+    /// 第二批补充：把每个分组再铺厚一点。重名的由 available 去重，先出现的优先。
+    private static let rawExtra: [(String, [(String, String)])] = [
+        ("餐饮", [
+            ("carrot.fill", "蔬菜"),
+            ("leaf.fill", "轻食"),
+            ("cup.and.saucer.fill", "茶饮"),
+            ("fork.knife.circle", "正餐"),
+            ("drop.fill", "饮料")
+        ]),
+        ("交通", [
+            ("car.fill", "自驾"),
+            ("bus.fill", "公交卡"),
+            ("tram.fill", "地铁卡"),
+            ("airplane.circle", "机票"),
+            ("parkingsign.circle", "停车费"),
+            ("bicycle.circle", "骑行"),
+            ("ferry", "轮渡"),
+            ("car.circle", "网约车")
+        ]),
+        ("购物", [
+            ("cart.badge.plus", "囤货"),
+            ("bag.badge.plus", "加购"),
+            ("giftcard.fill", "储值卡"),
+            ("creditcard.circle", "卡片"),
+            ("wallet.pass", "钱包"),
+            ("tag.circle", "价签")
+        ]),
+        ("居住", [
+            ("house.circle", "家"),
+            ("building", "公寓"),
+            ("drop.triangle", "水费单"),
+            ("bolt.fill", "电费单"),
+            ("flame", "燃气灶"),
+            ("wifi.exclamationmark", "断网"),
+            ("lightbulb.fill", "照明"),
+            ("key.fill", "钥匙"),
+            ("trash.fill", "垃圾")
+        ]),
+        ("娱乐", [
+            ("gamecontroller.fill", "游戏机"),
+            ("film.fill", "影院"),
+            ("music.note.list", "歌单"),
+            ("headphones.circle.fill", "耳机"),
+            ("tv.fill", "电视"),
+            ("theatermasks.fill", "戏剧"),
+            ("sportscourt.fill", "球场"),
+            ("figure.run.circle", "跑步"),
+            ("paintpalette.fill", "绘画"),
+            ("trophy", "比赛")
+        ]),
+        ("健康", [
+            ("cross.case.fill", "急救"),
+            ("pills.fill", "处方药"),
+            ("bandage.fill", "包扎"),
+            ("heart.circle", "心脏"),
+            ("staroflife", "急诊")
+        ]),
+        ("教育", [
+            ("book.fill", "课本"),
+            ("graduationcap.fill", "毕业"),
+            ("pencil.circle", "练习"),
+            ("doc.text.magnifyingglass", "复习")
+        ]),
+        ("人情", [
+            ("gift.fill", "送礼"),
+            ("envelope.open", "收帖"),
+            ("person.2.fill", "聚会"),
+            ("rosette", "礼金")
+        ]),
+        ("收入", [
+            ("dollarsign.circle.fill", "薪水"),
+            ("yensign.circle.fill", "到账"),
+            ("sterlingsign.circle", "外币"),
+            ("chart.bar.fill", "业绩"),
+            ("chart.pie.fill", "分红"),
+            ("arrow.up.right.circle.fill", "增值")
+        ]),
+        ("宠物", [
+            ("pawprint.fill", "爪印"),
+            ("hare.fill", "兔子"),
+            ("tortoise.fill", "乌龟"),
+            ("ladybug.fill", "小虫"),
+            ("ant.fill", "蚂蚁"),
+            ("teddybear", "玩偶")
+        ]),
+        ("数码", [
+            ("iphone.homebutton", "手机"),
+            ("ipad", "平板"),
+            ("speaker.2", "音箱"),
+            ("hifispeaker", "音响")
+        ]),
+        ("生活服务", [
+            ("person.crop.circle.fill", "头像"),
+            ("phone.fill", "通话"),
+            ("envelope.badge", "邮件"),
+            ("archivebox", "收纳"),
+            ("umbrella.fill", "雨伞"),
+            ("snowflake", "冷气")
+        ]),
+        ("工作", [
+            ("briefcase.fill", "公文包"),
+            ("building.columns.fill", "机构"),
+            ("folder.fill", "资料"),
+            ("archivebox.fill", "归档")
+        ]),
+        ("其他", [
+            ("ellipsis.circle.fill", "更多"),
+            ("questionmark.circle.fill", "未知"),
+            ("exclamationmark.triangle.fill", "警告"),
+            ("minus.circle.fill", "扣款"),
+            ("plus.circle.fill", "充值"),
+            ("arrow.clockwise.circle", "周期"),
+            ("clock.fill", "时间")
+        ])
+    ]
+
+    private static var combined: [(String, [(String, String)])] {
+        raw + rawExtra
+    }
+
     /// 当前系统真的能画出来的图标，首次访问时算一遍。
     /// 去重按 symbol 走，同名的只保留第一次出现的位置。
     static let available: [CategoryIcon] = {
         var seen = Set<String>()
         var result: [CategoryIcon] = []
-        for (group, items) in raw {
+        for (group, items) in combined {
             for (symbol, title) in items where !seen.contains(symbol) {
                 guard UIImage(systemName: symbol) != nil else { continue }
                 seen.insert(symbol)
