@@ -651,7 +651,7 @@ final class AlipayTransactionParser {
                 transaction.isIncome = resolvedAmount.sign == 1 || cellStatus == .incomeDetail
                 transaction.merchantName = extractMerchantFromCells(cells)
                 transaction.note = extractNoteFromCells(cells)
-                transaction.categoryKey = detectCategory(from: fullText, isIncome: transaction.isIncome)
+                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: transaction.isIncome)
                 // AChai对齐新增字段
                 transaction.fundName = extractFundNameFromCells(cells) ?? extractFundName(from: fullText)
                 transaction.toBiz = extractToBizFromCells(cells) ?? extractToBiz(from: fullText)
@@ -681,7 +681,7 @@ final class AlipayTransactionParser {
                 transaction.isIncome = amount.sign == 1 || cellStatus == .incomeDetail
                 transaction.merchantName = extractMerchantFromText(fullText)
                 transaction.note = extractNoteFromText(fullText)
-                transaction.categoryKey = detectCategory(from: fullText, isIncome: transaction.isIncome)
+                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: transaction.isIncome)
                 // AChai对齐新增字段
                 transaction.fundName = extractFundName(from: fullText)
                 transaction.toBiz = extractToBiz(from: fullText)
@@ -713,7 +713,7 @@ final class AlipayTransactionParser {
             transaction.isIncome = candidate.isIncome
             transaction.merchantName = candidate.merchant
             transaction.note = candidate.note
-            transaction.categoryKey = detectCategory(from: fullText, isIncome: candidate.isIncome)
+            transaction.categoryKey = detectCategory(from: fullText, merchant: candidate.merchant, isIncome: candidate.isIncome)
             // AChai对齐新增字段
             transaction.fundName = extractFundName(from: fullText)
             transaction.toBiz = candidate.merchant
@@ -1417,23 +1417,12 @@ final class AlipayTransactionParser {
 
     // MARK: - 类别检测
 
-    private static func detectCategory(from text: String, isIncome: Bool) -> String? {
-        if isIncome {
-            if text.contains("工资") || text.contains("薪资") { return "salary" }
-            if text.contains("理财") || text.contains("收益") || text.contains("余额宝") { return "investment" }
-            if text.contains("退款") || text.contains("退回") { return "refund" }
-            if text.contains("红包") { return "redpacket_income" }
-            return "other_income"
-        }
-
-        let textLower = text.lowercased()
-        if textLower.contains("外卖") || textLower.contains("餐厅") || textLower.contains("美食") { return "dining" }
-        if textLower.contains("打车") || textLower.contains("地铁") || textLower.contains("公交") { return "transport" }
-        if textLower.contains("淘宝") || textLower.contains("购物") { return "shopping" }
-        if textLower.contains("花呗") { return "credit_repayment" }
-        if textLower.contains("转账") { return "transfer" }
-
-        return nil
+    /// 统一走 CategoryGuesser。
+    /// 老实现有两个坑：`contains("花呗")` 会把「用花呗付的外卖」判成信用卡还款
+    /// （而且 `credit_repayment` 这个 key 在分类表里根本不存在，落库后是空白），
+    /// `contains("转账")` 会把账单页上的「转账说明」字段名当成转账。
+    private static func detectCategory(from text: String, merchant: String?, isIncome: Bool) -> String {
+        CategoryGuesser.guess(text: text, merchant: merchant, isIncome: isIncome)
     }
 
     // MARK: - 辅助

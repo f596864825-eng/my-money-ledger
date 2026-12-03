@@ -1318,9 +1318,21 @@ struct QuickRecordView: View {
             amountString = amountInputString(from: amount)
         }
 
+        // 分类必须跟识别出来的收支方向一致，也不能留上一次的默认值。
+        // 老坑：用户记过一笔转账，默认分类就成了「转账」；之后每张截图只要没识别出分类，
+        // 这行 `if let` 就跳过，于是所有消费都被记成转账 —— 而转账不计收支，
+        // 这些钱在预算、月支出、净资产里全都不见了。
+        let parsedIsIncome = parsed.isIncome
         if overwriteExisting || selectedCategory == nil {
-            if let categoryKey = parsed.categoryKey, !categoryKey.isEmpty {
+            if let categoryKey = parsed.categoryKey,
+               !categoryKey.isEmpty,
+               CategoryGuesser.isValid(categoryKey, isIncome: parsedIsIncome) {
                 selectedCategory = categoryKey
+                selectedSubcategory = nil
+            } else if let current = selectedCategory,
+                      !categoryAllows(current, isIncome: parsedIsIncome) || current == "transfer" {
+                // 识别不出分类时，宁可落「其他」，也不能让上次残留的「转账」留下来
+                selectedCategory = parsedIsIncome ? "other_income" : CategoryGuesser.fallbackExpenseKey
                 selectedSubcategory = nil
             }
         }
@@ -1672,6 +1684,14 @@ struct QuickRecordView: View {
         if normalized.contains("微信") { return "wechat" }
         if normalized.contains("支付宝") { return "alipay" }
         return nil
+    }
+
+    /// 这个分类 key 到底属于支出格还是收入格。
+    private func categoryAllows(_ key: String, isIncome: Bool) -> Bool {
+        if let custom = CustomCategoryStore.shared.find(key: key) {
+            return custom.isIncome == isIncome
+        }
+        return CategoryGuesser.isValid(key, isIncome: isIncome)
     }
 
     private func applyAutoTransactionType(_ isIncomeValue: Bool) {

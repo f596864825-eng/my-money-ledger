@@ -1330,28 +1330,12 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
         source: BillSource,
         merchant: String?,
         isIncome: Bool
-    ) -> String? {
-        let combined = [text, merchant].compactMap { $0 }.joined(separator: " ")
-
-        if isIncome {
-            for (keyword, categoryKey) in Self.incomeCategoryKeywords {
-                if combined.contains(keyword) {
-                    return categoryKey
-                }
-            }
-            return nil
-        }
-
-        for (keyword, categoryKey) in Self.categoryKeywords {
-            if combined.contains(keyword) {
-                return categoryKey
-            }
-        }
-
-        if let mapped = Self.sourceCategoryMap[source] {
-            return mapped
-        }
-        return nil
+    ) -> String {
+        // 三个解析器共用一套分类规则，见 CategoryGuesser。
+        // 老实现这里遍历字典，命中顺序随机，还会因为整页出现「转账」二字
+        // 把普通消费记成转账（转账不计收支，等于把这笔钱从账本里抹掉）。
+        _ = source
+        return CategoryGuesser.guess(text: text, merchant: merchant, isIncome: isIncome)
     }
 
     // MARK: - Income Detection

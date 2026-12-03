@@ -628,7 +628,7 @@ final class WechatTransactionParser {
                 transaction.isIncome = amount.sign == 1
                 transaction.merchantName = extractMerchantFromCells(cells)
                 transaction.note = extractNoteFromCells(cells)
-                transaction.categoryKey = detectCategory(from: fullText, isIncome: amount.sign == 1)
+                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: amount.sign == 1)
                 // AChai对齐新增字段
                 transaction.fundName = extractFundNameFromCells(cells) ?? extractFundName(from: fullText)
                 transaction.toBiz = extractToBizFromCells(cells) ?? extractToBiz(from: fullText)
@@ -651,7 +651,7 @@ final class WechatTransactionParser {
                 transaction.isIncome = amount.sign == 1
                 transaction.merchantName = extractMerchantFromText(fullText)
                 transaction.note = extractNoteFromText(fullText)
-                transaction.categoryKey = detectCategory(from: fullText, isIncome: amount.sign == 1)
+                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: amount.sign == 1)
                 // AChai对齐新增字段
                 transaction.fundName = extractFundName(from: fullText)
                 transaction.toBiz = extractToBiz(from: fullText)
@@ -688,7 +688,7 @@ final class WechatTransactionParser {
             transaction.isIncome = candidate.isIncome
             transaction.merchantName = candidate.merchant
             transaction.note = candidate.note
-            transaction.categoryKey = detectCategory(from: fullText, isIncome: candidate.isIncome)
+            transaction.categoryKey = detectCategory(from: fullText, merchant: candidate.merchant, isIncome: candidate.isIncome)
             // AChai对齐新增字段
             transaction.fundName = extractFundName(from: fullText)
             transaction.toBiz = candidate.toBiz ?? candidate.merchant
@@ -1325,46 +1325,9 @@ final class WechatTransactionParser {
         return false
     }
 
-    /// 检测类别
-    private static func detectCategory(from text: String, isIncome: Bool) -> String? {
-        // 如果是收入，使用收入类别映射
-        if isIncome {
-            // 简单映射
-            if text.contains("工资") || text.contains("薪资") {
-                return "salary"
-            } else if text.contains("理财") || text.contains("收益") {
-                return "investment"
-            } else if text.contains("退款") || text.contains("退回") {
-                return "refund"
-            } else if text.contains("红包") {
-                return "redpacket_income"
-            }
-            return "other_income"
-        }
-
-        // 支出类别检测（简化版，实际应使用更复杂的逻辑）
-        let textLower = text.lowercased()
-
-        if textLower.contains("早餐") || textLower.contains("午餐") || textLower.contains("晚餐") ||
-           textLower.contains("外卖") || textLower.contains("奶茶") || textLower.contains("咖啡") {
-            return "dining"
-        } else if textLower.contains("打车") || textLower.contains("地铁") || textLower.contains("公交") ||
-                  textLower.contains("滴滴") || textLower.contains("加油") {
-            return "transport"
-        } else if textLower.contains("购物") || textLower.contains("衣服") || textLower.contains("淘宝") ||
-                  textLower.contains("京东") || textLower.contains("拼多多") {
-            return "shopping"
-        } else if textLower.contains("电影") || textLower.contains("游戏") || textLower.contains("ktv") {
-            return "entertainment"
-        } else if textLower.contains("房租") || textLower.contains("水电") || textLower.contains("物业") {
-            return "housing"
-        } else if textLower.contains("看病") || textLower.contains("药") || textLower.contains("医院") {
-            return "medical"
-        } else if textLower.contains("书") || textLower.contains("课") || textLower.contains("学费") {
-            return "education"
-        }
-
-        return nil
+    /// 检测类别（统一走 CategoryGuesser，见那边的判定顺序说明）
+    private static func detectCategory(from text: String, merchant: String?, isIncome: Bool) -> String {
+        CategoryGuesser.guess(text: text, merchant: merchant, isIncome: isIncome)
     }
 
     /// 检查文本是否匹配日期模式

@@ -85,5 +85,6 @@ jobs:
             -only-testing:AssetLifeTests/WhereaboutsAnalyzerTests \
             -only-testing:AssetLifeTests/PaymentMethodTests \
             -only-testing:AssetLifeTests/SpendingDiagnosticsTests \
+            -only-testing:AssetLifeTests/CategoryGuesserTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
