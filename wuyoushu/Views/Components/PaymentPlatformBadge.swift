@@ -46,7 +46,8 @@ struct PaymentPlatformBadge: View {
         switch platform {
         case .wechat:
             Image(systemName: "bubble.left.and.bubble.right.fill")
-                .font(.system(size: size * 0.54, weight: .semibold))
+                // 两只气泡本身很密，比例给小了会糊成一团白斑
+                .font(.system(size: size * 0.62, weight: .semibold))
                 .foregroundStyle(Color.white)
         case .alipay:
             Text("支")
