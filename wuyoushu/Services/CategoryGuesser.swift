@@ -70,7 +70,8 @@ enum CategoryGuesser {
     private static func guessExpense(text: String, merchant: String?) -> String {
         // 1) 官方「账单分类」字段
         if let official = officialCategoryValue(in: text),
-           let mapped = mapOfficialValue(official) {
+           let mapped = mapOfficialValue(official),
+           !isUninformativeOfficialValue(official) {
             return mapped
         }
 
@@ -175,6 +176,17 @@ enum CategoryGuesser {
         // 包含匹配：长的 token 优先，避免「转账红包」先撞上「红包」
         let ordered = officialValueMap.sorted { $0.token.count > $1.token.count }
         return ordered.first(where: { trimmed.contains($0.token) })?.category
+    }
+
+    /// 「商户消费」「其他」这类官方值等于什么都没说 ——
+    /// 这时候别急着收工，让后面的商户关键词再试一把（星巴克总比「商户消费」有用）。
+    private static let uninformativeOfficialValues: Set<String> = [
+        "商户消费", "消费", "其他", "其他消费", "未知", "未分类", "综合"
+    ]
+
+    private static func isUninformativeOfficialValue(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return uninformativeOfficialValues.contains(trimmed)
     }
 
     // MARK: - 转账强证据
