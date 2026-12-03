@@ -60,7 +60,13 @@ struct PaymentMethod: Hashable {
 
     init(platform: PaymentPlatform, tool: PaymentTool, last4: String? = nil) {
         self.platform = platform
-        self.tool = tool
+        // 微信里没有花呗，支付宝里也没有「零钱」这种叫法。
+        // 遇到非法组合就在这儿纠正一次，免得误识别或历史脏数据显示成「微信·花呗」。
+        if platform == .wechat, tool == .huabei {
+            self.tool = .balance
+        } else {
+            self.tool = tool
+        }
         self.last4 = PaymentMethod.normalizedLast4(last4)
     }
 

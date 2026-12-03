@@ -476,6 +476,7 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
             merchant: merchant,
             fallbackText: normalizedText
         )
+        result.fundName = resolvedFundName(in: normalizedText, source: result.billSource)
 
         result.isIncome = detectIncome(from: normalizedText, amountSign: amountResult?.sign)
         result.categoryKey = detectCategory(
@@ -516,6 +517,7 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
             merchant: result.merchantName,
             fallbackText: normalizedFullText
         )
+        result.fundName = resolvedFundName(in: normalizedFullText, source: result.billSource)
 
         result.categoryKey = detectCategory(
             from: normalizedFullText,
@@ -525,6 +527,18 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
         )
 
         return result
+    }
+
+    /// 通用候选也要带付款方式。
+    ///
+    /// 之前这里永远返回 nil：一旦排名选中通用候选（而不是微信/支付宝专用解析器），
+    /// 付款方式就是空的，界面回落成上一次记住的默认值 ——
+    /// 「微信的账显示成支付宝」有一半是这么来的。
+    private func resolvedFundName(in text: String, source: BillSource) -> String? {
+        guard let method = PaymentMethodParser.parseEvidence(in: text) else { return nil }
+        // 整页已经判定了平台，就以整页为准：付款那一行经常只写「招商银行储蓄卡(1234)」
+        let platform = source.paymentPlatform ?? method.platform
+        return PaymentMethod(platform: platform, tool: method.tool, last4: method.last4).storageKey
     }
 
     private func rankAndEnhanceCandidates(

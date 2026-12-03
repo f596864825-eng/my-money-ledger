@@ -1329,6 +1329,19 @@ struct QuickRecordView: View {
             }
         }
 
+        // 平台不能和识别结果打架。
+        // 一张微信账单上留着「支付宝·余额」（上次记住的默认值），看起来就像识别错了支付宝。
+        // 识别出账单平台时，把另一个 App 的旧默认值换掉；银行卡/现金是用户手选的，不动。
+        if overwriteExisting, let detected = parsed.billSource.paymentPlatform {
+            if selectedFundAccount == nil {
+                selectedFundAccount = PaymentMethod(platform: detected, tool: .balance).storageKey
+            } else if let current = PaymentMethod.fromStorage(selectedFundAccount),
+                      (current.platform == .wechat || current.platform == .alipay),
+                      current.platform != detected {
+                selectedFundAccount = PaymentMethod(platform: detected, tool: .balance).storageKey
+            }
+        }
+
         if let parsedDate = parsed.date, shouldApplyParsedDate(parsedDate) {
             date = parsedDate
         }

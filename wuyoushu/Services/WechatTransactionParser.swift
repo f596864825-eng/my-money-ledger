@@ -1388,8 +1388,10 @@ final class WechatTransactionParser {
     /// 记完账根本看不出这笔是微信里哪张卡付的。
     static func extractFundName(from text: String) -> String? {
         if let method = PaymentMethodParser.parseEvidence(in: text) {
-            // 页面里未必有「微信」两个字，但既然走的是微信解析器，平台就是微信
-            return PaymentMethod(platform: .wechat, tool: method.tool, last4: method.last4).storageKey
+            // 页面里未必有「微信」两个字，但既然走的是微信解析器，平台就是微信。
+            // 微信里没有花呗——出现「花呗」只可能是转账说明里写的话，落回零钱。
+            let tool: PaymentTool = method.tool == .huabei ? .balance : method.tool
+            return PaymentMethod(platform: .wechat, tool: tool, last4: method.last4).storageKey
         }
 
         if text.contains("零钱通") || text.contains("零钱") {

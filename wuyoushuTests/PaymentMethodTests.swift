@@ -538,4 +538,155 @@ final class PaymentMethodTests: XCTestCase {
         XCTAssertEqual(rows.first?.title, "招商银行(6222)")
         XCTAssertEqual(rows.first?.amount ?? 0, 50, accuracy: 0.001)
     }
+
+    // MARK: - 平台判定（微信不能被认成支付宝）
+
+    /// 微信账单详情页很多版本**不印「微信支付」四个字**，只有「支付时间 / 交易单号」。
+    /// 这种页面以前判成未知，付款方式留空，界面继续显示上次的默认值——
+    /// 看起来就是「微信付的钱被记成了支付宝」。
+    func test_detect_wechat_detail_without_headline() {
+        let text = """
+        账单详情
+        -35.00
+        商户全称 全家便利店
+        支付方式 招商银行储蓄卡(1234)
+        支付时间 2026-12-03 10:00:00
+        交易单号 4200001856202612030
+        """
+        XCTAssertEqual(BillSource.detect(from: text), .wechatPay)
+        XCTAssertEqual(BillSource.detect(from: text).paymentPlatform, .wechat)
+    }
+
+    /// 微信转账页靠「对方已收钱 / 转账说明 / 转账单号」认出来。
+    func test_detect_wechat_transfer_by_payment_words() {
+        let text = """
+        转账
+        -200.00
+        对方已收钱
+        转账说明 还你的饭钱
+        转账时间 2026-12-03 12:00
+        转账单号 1000050001202612031234
+        支付方式 零钱
+        """
+        XCTAssertEqual(BillSource.detect(from: text), .wechatPay)
+    }
+
+    func test_detect_alipay_detail() {
+        let text = """
+        账单详情
+        -66.00
+        商户名称 星巴克
+        付款方式 花呗
+        付款时间 2026-12-03 09:12:33
+        商家订单号 2026120312345678901234567890
+        商品说明 咖啡
+        """
+        XCTAssertEqual(BillSource.detect(from: text), .alipay)
+    }
+
+    /// 转账说明里写「还你花呗」也不能把平台翻成支付宝。
+    func test_detect_wechat_wins_even_if_note_mentions_huabei() {
+        let text = """
+        转账
+        -500.00
+        对方已收钱
+        转账说明 还你花呗的钱
+        支付时间 2026-12-03 12:00
+        交易单号 4200001856202612030
+        """
+        XCTAssertEqual(BillSource.detect(from: text), .wechatPay)
+    }
+
+    /// 微信里付给美团，钱还是从微信出去的，不能归成美团。
+    func test_detect_wechat_beats_merchant_platform() {
+        XCTAssertEqual(BillSource.detect(from: "微信支付\n美团外卖\n-28.50\n支付成功"), .wechatPay)
+    }
+
+    /// 只剩单号时也能分：20 位是微信，28 位是支付宝。
+    func test_detect_uses_order_number_shape() {
+        XCTAssertEqual(
+            BillSource.detect(from: "账单详情\n-10.00\n4200001856202612030"),
+            .wechatPay
+        )
+        XCTAssertEqual(
+            BillSource.detect(from: "账单详情\n-10.00\n2026120312345678901234567890"),
+            .alipay
+        )
+    }
+
+    /// 完全没有支付平台证据的纯电商订单页，仍归原来源。
+    func test_detect_merchant_page_when_no_payment_evidence() {
+        XCTAssertEqual(BillSource.detect(from: "美团外卖\n合计 28.50"), .meituan)
+    }
+
+    /// 走通用解析（没有专用解析器命中）时也必须带出付款方式，
+    /// 否则界面会回落到上次的默认值。
+    func test_pipeline_keeps_wechat_card_when_headline_missing() {
+        let text = """
+        账单详情
+        -35.00
+        商户全称 全家便利店
+        支付方式 招商银行储蓄卡(1234)
+        支付时间 2026-12-03 10:00:00
+        交易单号 4200001856202612030
+        """
+        let results = MockTransactionParserService().parse(text)
+        XCTAssertFalse(results.isEmpty)
+        XCTAssertEqual(results.first?.billSource, .wechatPay)
+        XCTAssertEqual(results.first?.fundName, "wechat|debit|1234")
+    }
+
+    func test_pipeline_keeps_alipay_card() {
+        let text = """
+        账单详情
+        -66.00
+        商户名称 星巴克
+        付款方式 招商银行信用卡(5678)
+        付款时间 2026-12-03 09:12:33
+        商家订单号 2026120312345678901234567890
+        """
+        let results = MockTransactionParserService().parse(text)
+        XCTAssertEqual(results.first?.billSource, .alipay)
+        XCTAssertEqual(results.first?.fundName, "alipay|credit|5678")
+    }
+
+    /// 转账备注里写「还你花呗」，不能把这笔归到支付宝花呗。
+    func test_wechat_note_mentioning_huabei_stays_wechat() {
+        let text = """
+        转账
+        -500.00
+        对方已收钱
+        转账说明 还你花呗的钱
+        支付方式 零钱
+        支付时间 2026-12-03 12:00
+        交易单号 4200001856202612030001
+        """
+        let results = MockTransactionParserService().parse(text)
+        XCTAssertEqual(results.first?.billSource, .wechatPay)
+        XCTAssertEqual(results.first?.fundName, "wechat|balance")
+    }
+
+    /// 来源已经确定是微信时，兜底推断也必须落在微信，不能因为备注里出现「花呗」就变支付宝。
+    func test_infer_fund_account_respects_detected_platform() {
+        XCTAssertEqual(
+            BillSource.inferFundAccount(from: .wechatPay, rawText: "转账说明 还你花呗"),
+            "wechat|balance"
+        )
+        XCTAssertEqual(
+            BillSource.inferFundAccount(from: .alipay, rawText: "付款方式 花呗"),
+            "alipay|huabei"
+        )
+        XCTAssertEqual(
+            BillSource.inferFundAccount(from: .wechatPay, rawText: "支付方式 招商银行信用卡"),
+            "wechat|credit"
+        )
+    }
+
+    /// 微信 + 花呗是非法组合，历史脏数据也要在读取时纠正成零钱。
+    func test_wechat_huabei_is_reconciled_to_balance() {
+        XCTAssertEqual(PaymentMethod(platform: .wechat, tool: .huabei).storageKey, "wechat|balance")
+        XCTAssertEqual(PaymentMethod.fromStorage("wechat|huabei")?.storageKey, "wechat|balance")
+        // 支付宝的花呗必须原样保留
+        XCTAssertEqual(PaymentMethod(platform: .alipay, tool: .huabei).storageKey, "alipay|huabei")
+    }
 }
