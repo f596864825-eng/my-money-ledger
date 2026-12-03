@@ -925,7 +925,7 @@ struct FinanceOverviewView: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Image(systemName: "creditcard.fill")
+                    Image(systemName: card.kind.icon)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.brandPrimary600)
                         .frame(width: 30, height: 30)
@@ -939,19 +939,24 @@ struct FinanceOverviewView: View {
                         .foregroundStyle(Color.expenseRed)
                 }
                 HStack {
-                    Text("额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))")
+                    // 花呗的额度经常留空，写「额度 ¥0.00 · 可用 ¥0.00」反而像出错了
+                    Text(card.limit > 0
+                         ? "额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))"
+                         : "没填额度")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.textSecondary)
+                        .foregroundStyle(card.limit > 0 ? Color.textSecondary : Color.textTertiary)
                     Spacer()
                     Text("每月 \(card.repaymentDay) 日还款")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.textTertiary)
                 }
                 .padding(.leading, 42)
-                ProgressView(value: card.usagePercent)
-                    .tint(Color.mintAccent)
-                    .scaleEffect(x: 1, y: 0.8, anchor: .center)
-                    .padding(.leading, 42)
+                if card.limit > 0 {
+                    ProgressView(value: card.usagePercent)
+                        .tint(Color.mintAccent)
+                        .scaleEffect(x: 1, y: 0.8, anchor: .center)
+                        .padding(.leading, 42)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -969,7 +974,7 @@ struct FinanceOverviewView: View {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.brandPrimary500)
-                Text("添加信用卡，记录欠款和还款日")
+                Text("添加信用卡或花呗，记录欠款和还款日")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color.textSecondary)
                 Spacer()

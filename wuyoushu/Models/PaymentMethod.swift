@@ -257,31 +257,34 @@ struct PaymentMethod: Hashable {
     /// 支付宝里可能是余额、花呗，也可能是同一张招行储蓄卡。
     /// 所以平台下面必须把每张卡都列出来，而不是只给一个抽象的「信用卡 / 储蓄卡」。
     static func sources(for platform: PaymentPlatform, cards: [CreditCard]) -> [PaymentMethod] {
+        // 花呗没有实体卡，付款时选「支付宝 · 花呗」这一条就够了，
+        // 不要再按卡列出一遍，否则同一件事会出现两个选项。
+        let physicalCards = cards.filter { $0.kind.hasCardNumber }
         switch platform {
         case .wechat, .alipay:
             var list: [PaymentMethod] = [PaymentMethod(platform: platform, tool: .balance)]
             if platform == .alipay {
                 list.append(PaymentMethod(platform: .alipay, tool: .huabei))
             }
-            for card in cards {
+            for card in physicalCards {
                 let tool: PaymentTool = card.kind == .debit ? .debit : .credit
                 list.append(PaymentMethod(platform: platform, tool: tool, last4: card.last4))
             }
             // 一张储蓄卡都没录时，留一条笼统的「储蓄卡」，至少能记「是储蓄卡付的」
-            if !cards.contains(where: { $0.kind == .debit }) {
+            if !physicalCards.contains(where: { $0.kind == .debit }) {
                 list.append(PaymentMethod(platform: platform, tool: .debit))
             }
             return list
 
         case .bank:
-            var list = cards.map { card in
+            var list = physicalCards.map { card in
                 PaymentMethod(
                     platform: .bank,
                     tool: card.kind == .debit ? .debit : .credit,
                     last4: card.last4
                 )
             }
-            if !cards.contains(where: { $0.kind == .debit }) {
+            if !physicalCards.contains(where: { $0.kind == .debit }) {
                 list.append(PaymentMethod(platform: .bank, tool: .debit))
             }
             return list
@@ -297,8 +300,9 @@ struct PaymentMethod: Hashable {
     }
 
     /// 没有尾号的卡不能参与「按卡统计」，用这个提示用户去补。
+    /// 花呗没有卡号，本来就不该出现在这里，否则会一直提示用户去补一个补不了的东西。
     static func cardsMissingLast4(_ cards: [CreditCard]) -> [CreditCard] {
-        cards.filter { $0.last4 == nil }
+        cards.filter { $0.kind.hasCardNumber && $0.last4 == nil }
     }
 }
 

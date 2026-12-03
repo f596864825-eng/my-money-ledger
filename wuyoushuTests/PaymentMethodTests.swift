@@ -512,6 +512,60 @@ final class PaymentMethodTests: XCTestCase {
         XCTAssertTrue(keys.contains("wechat|debit"))
     }
 
+    // MARK: - 花呗（负债，没有卡号）
+
+    /// 花呗和信用卡一样算欠款，必须从净资产里扣掉。
+    func test_huabei_counts_as_debt() {
+        var accounts = MoneyAccounts()
+        accounts.creditCards = [
+            CreditCard(name: "招行信用卡", owed: 1200, last4: "1111", kind: .credit),
+            CreditCard(name: "花呗", owed: 800, kind: .huabei),
+            CreditCard(name: "招商银行", owed: 0, last4: "2222", kind: .debit)
+        ]
+
+        XCTAssertEqual(accounts.totalDebt, 2000, accuracy: 0.001)
+        XCTAssertEqual(accounts.liabilityCards.count, 2)
+        XCTAssertEqual(accounts.debitCards.count, 1)
+    }
+
+    /// 花呗没有实体卡，付款时选「支付宝·花呗」就够了，
+    /// 不能再按卡列一遍，否则支付宝里会出现两个花呗。
+    func test_huabei_not_listed_as_separate_card_source() {
+        let cards = [CreditCard(name: "花呗", kind: .huabei)]
+
+        let alipay = PaymentMethod.sources(for: .alipay, cards: cards).map { $0.storageKey }
+        XCTAssertTrue(alipay.contains("alipay|huabei"))
+        XCTAssertFalse(alipay.contains { $0.hasPrefix("alipay|credit") })
+
+        let wechat = PaymentMethod.sources(for: .wechat, cards: cards).map { $0.storageKey }
+        XCTAssertFalse(wechat.contains("wechat|huabei"))
+        XCTAssertFalse(wechat.contains { $0.hasPrefix("wechat|credit") })
+    }
+
+    /// 花呗没有卡号，不该被「补尾号」提示一直催。
+    func test_huabei_not_in_missing_last4_list() {
+        let cards = [
+            CreditCard(name: "花呗", kind: .huabei),
+            CreditCard(name: "招行信用卡", kind: .credit)
+        ]
+        XCTAssertEqual(PaymentMethod.cardsMissingLast4(cards).count, 1)
+        XCTAssertEqual(PaymentMethod.cardsMissingLast4(cards).first?.kind, .credit)
+    }
+
+    /// 花呗类型要能存能读，老版本的备份里没有这个值，读不到就退回信用卡。
+    func test_huabei_kind_roundtrip() {
+        XCTAssertEqual(BankCardKind(rawValue: "huabei"), .huabei)
+        XCTAssertEqual(BankCardKind(rawValue: "乱七八糟"), nil)
+
+        let card = CreditCard(name: "花呗", owed: 300, kind: .huabei)
+        let data = try! JSONEncoder().encode(card)
+        let back = try! JSONDecoder().decode(CreditCard.self, from: data)
+        XCTAssertEqual(back.kind, .huabei)
+        XCTAssertEqual(back.owed, 300, accuracy: 0.001)
+        XCTAssertTrue(back.isLiability)
+        XCTAssertFalse(back.isDebit)
+    }
+
     /// 有银行名时显示「招商银行(6222)」，不能只剩一个「储蓄卡」。
     func test_saving_card_shows_bank_name() {
         let method = PaymentMethod(platform: .wechat, tool: .debit, last4: "6222")

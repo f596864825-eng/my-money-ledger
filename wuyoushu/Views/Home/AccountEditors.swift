@@ -96,6 +96,39 @@ struct CreditCardEditorView: View {
 
     private var isEditing: Bool { card != nil }
     private var isDebit: Bool { kind == .debit }
+    private var isHuabei: Bool { kind == .huabei }
+    /// 花呗没有实体卡，也没有还款日之外的东西要填卡号
+    private var showsCardNumber: Bool { kind.hasCardNumber }
+
+    /// 这个入口能选哪些类型。
+    ///
+    /// 以前一律是「信用卡 / 储蓄卡」两项，于是「信用卡 / 花呗」那一块的 ＋
+    /// 也能开出储蓄卡，和下面「储蓄卡」那一块的 ＋ 完全重复。
+    /// 现在按入口分：负债入口只给「信用卡 / 花呗」，储蓄卡入口只有储蓄卡；
+    /// 编辑已有卡片时类型锁死，免得改类型后欠款、卡号的语义全乱。
+    private var availableKinds: [BankCardKind] {
+        if let card { return [card.kind] }
+        return initialKind == .debit ? [.debit] : [.credit, .huabei]
+    }
+
+    private var namePlaceholder: String {
+        switch kind {
+        case .debit: return "银行名，如 招商银行"
+        case .huabei: return "名称，如 花呗"
+        case .credit: return "名称，如 招行信用卡"
+        }
+    }
+
+    private var sectionFooter: String {
+        switch kind {
+        case .debit:
+            return "储蓄卡只用来认付款来源，不计入欠款。卡号填完整的也行，只保存后四位。"
+        case .huabei:
+            return "花呗按负债算：填上当前欠款，首页净资产会自动扣掉。额度可以留空。"
+        case .credit:
+            return "卡号填了以后，微信/支付宝账单截图里出现这张卡，就能自动认出是哪张。卡号填完整的也行，只保存后四位。"
+        }
+    }
 
     /// 输入了 4 位以上时，提示会存下哪四位
     private var last4Preview: String? {
@@ -115,37 +148,40 @@ struct CreditCardEditorView: View {
             Form {
                 Section(
                     header: Text("卡片信息"),
-                    footer: Text(isDebit
-                        ? "储蓄卡只用来认付款来源，不计入欠款。卡号填完整的也行，只保存后四位。"
-                        : "卡号填了以后，微信/支付宝账单截图里出现这张卡，就能自动认出是哪张。卡号填完整的也行，只保存后四位。")
+                    footer: Text(sectionFooter)
                 ) {
-                    Picker("类型", selection: $kind) {
-                        ForEach(BankCardKind.allCases) { item in
-                            Text(item.displayName).tag(item)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    TextField(isDebit ? "银行名，如 招商银行" : "名称，如 招行信用卡", text: $name)
-
-                    HStack {
-                        Text("卡号")
-                        Spacer()
-                        TextField("完整卡号或后四位", text: $cardNumber)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .onChange(of: cardNumber) { value in
-                                // 只留数字，最多 19 位（完整卡号长度）
-                                let digits = String(value.filter { $0.isNumber }.prefix(19))
-                                if digits != value { cardNumber = digits }
+                    // 只有一个类型时不必给用户看一个只有一项的分段控件
+                    if availableKinds.count > 1 {
+                        Picker("类型", selection: $kind) {
+                            ForEach(availableKinds) { item in
+                                Text(item.displayName).tag(item)
                             }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    if let last4Preview, cardNumber.count > 4 {
+
+                    TextField(namePlaceholder, text: $name)
+
+                    if showsCardNumber {
                         HStack {
+                            Text("卡号")
                             Spacer()
-                            Text("只保存尾号 \(last4Preview)")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Color.textTertiary)
+                            TextField("完整卡号或后四位", text: $cardNumber)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .onChange(of: cardNumber) { value in
+                                    // 只留数字，最多 19 位（完整卡号长度）
+                                    let digits = String(value.filter { $0.isNumber }.prefix(19))
+                                    if digits != value { cardNumber = digits }
+                                }
+                        }
+                        if let last4Preview, cardNumber.count > 4 {
+                            HStack {
+                                Spacer()
+                                Text("只保存尾号 \(last4Preview)")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.textTertiary)
+                            }
                         }
                     }
 
@@ -153,7 +189,7 @@ struct CreditCardEditorView: View {
                         HStack {
                             Text("额度")
                             Spacer()
-                            TextField("0.00", text: $limitText)
+                            TextField(isHuabei ? "可留空" : "0.00", text: $limitText)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 120)
@@ -294,9 +330,8 @@ struct CreditCardEditorView: View {
             : (AccountBalanceEditorView.parseMoney(trimmedOwed) ?? liveCard?.owed ?? 0)
 
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedName = trimmedName.isEmpty
-            ? (isDebit ? "储蓄卡" : "信用卡")
-            : trimmedName
+        // 没填名字就用类型名兜底：信用卡 / 储蓄卡 / 花呗
+        let resolvedName = trimmedName.isEmpty ? kind.displayName : trimmedName
 
         let newCard = CreditCard(
             id: card?.id ?? UUID(),
@@ -305,7 +340,8 @@ struct CreditCardEditorView: View {
             limit: isDebit ? 0 : max(limit, 0),
             owed: isDebit ? 0 : max(owed, 0),
             repaymentDay: repaymentDay,
-            last4: last4Preview,
+            // 花呗没有实体卡，不存尾号，免得去买单时多出一条认不出的卡
+            last4: showsCardNumber ? last4Preview : nil,
             kind: kind
         )
         if isEditing {
