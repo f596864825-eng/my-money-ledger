@@ -171,7 +171,10 @@ enum AccountLedger {
             case .asset(let kind):
                 assetFlows[kind, default: 0] += tx.signedAmount
             case .card(let id):
-                cardFlows[id, default: 0] -= tx.signedAmount
+                // 统一按「资产方向」累加：正数=钱变多。
+                // 储蓄卡是资产，支出直接减；信用卡是负债，写回时再取反成欠款。
+                // （早期这里对所有卡都用减法，导致储蓄卡越花钱余额越多。）
+                cardFlows[id, default: 0] += tx.signedAmount
             }
         }
 
@@ -181,12 +184,24 @@ enum AccountLedger {
             guard accounts.creditCards.contains(where: { $0.id == repayment.cardID }) else { continue }
             let anchor = anchorDates[.card(repayment.cardID)] ?? .distantPast
             guard repayment.date > anchor else { continue }
-            cardFlows[repayment.cardID, default: 0] -= repayment.amount
+            // 还款让目标卡欠款减少；按「资产方向」累加时就是欠款的反向，
+            // 写回信用卡时 owed = base - flow，所以这里加。
+            cardFlows[repayment.cardID, default: 0] += repayment.amount
 
             if let source = resolveAccount(fundAccountKey: repayment.sourceKey, cards: accounts.creditCards) {
                 let sourceAnchor = anchorDates[source] ?? .distantPast
                 if repayment.date > sourceAnchor {
-                    repaymentOut[source, default: 0] -= repayment.amount
+                    switch source {
+                    case .asset:
+                        repaymentOut[source, default: 0] -= repayment.amount
+                    case .card(let sourceID):
+                        // 从储蓄卡还款：钱是从那张卡里出去的，必须扣那张卡。
+                        // （早期只记了 repaymentOut，写卡片那一步没消费它，等于没扣。）
+                        // 拿信用卡还信用卡讲不通，忽略。
+                        if accounts.creditCards.first(where: { $0.id == sourceID })?.kind == .debit {
+                            cardFlows[sourceID, default: 0] -= repayment.amount
+                        }
+                    }
                 }
             }
         }
@@ -201,7 +216,8 @@ enum AccountLedger {
                 accounts.creditCards[index].owed = 0
             } else {
                 let base = card.owedAnchor?.amount ?? card.owed
-                accounts.creditCards[index].owed = rounded(max(base + flow, 0))
+                // 负债方向相反：flow 为正说明钱变多，欠款就要减少。
+                accounts.creditCards[index].owed = rounded(max(base - flow, 0))
                 accounts.creditCards[index].balance = 0
             }
         }
