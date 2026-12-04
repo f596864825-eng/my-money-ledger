@@ -77,8 +77,15 @@ enum CategoryGuesser {
 
         // 2) 转账强证据。必须抢在关键词前面：
         //    「转账给张三 备注：晚饭」是转账，不是餐饮。
+        //
+        //    但「扫二维码付款-给老顽童」是**付钱**，不是转账：微信的个人收款详情页
+        //    同样印着「转账时间」「转账单号」，不挡一下，一笔 25 元的扫码付款
+        //    会被判成转账 —— 转账不计收支，这笔钱就从支出统计里消失了。
         let combined = normalized(text + " " + (merchant ?? ""))
-        if containsTransferEvidence(combined) {
+        let isQRPayment = combined.contains("扫二维码付款")
+            || combined.contains("扫码付款")
+            || combined.contains("二维码付款")
+        if !isQRPayment && containsTransferEvidence(combined) {
             return "transfer"
         }
 

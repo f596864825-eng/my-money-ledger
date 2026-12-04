@@ -849,4 +849,109 @@ final class PaymentMethodTests: XCTestCase {
         let transactions = AlipayTransactionParser.parse(text: text)
         XCTAssertEqual(transactions.first?.merchantName, "长兴县商户_吴尧姣")
     }
+
+    // MARK: - 扫二维码付款（付出去的钱）
+
+    /// 微信「扫二维码付款-给老顽童 -25.00」。
+    ///
+    /// 这张页面上有「收款方备注 二维码收款」「发起群收款」，老实现只要看到
+    /// 「收款」两个字就判收入，于是付出去的 25 块被记成收入。
+    /// 收款人应该从标题里读出来，商户名不能是整行「扫二维码付款-给老顽童」。
+    func test_wechat_qr_payment_to_person_is_expense() {
+        let text = """
+        10:01
+        账单详情
+        老顽童
+        主页 交易详情
+        -25.00
+        扫二维码付款-给老顽童
+        当前状态 支付成功
+        收款方备注 二维码收款
+        支付方式 零钱通
+        转账时间 2026年12月04日 10:00:41
+        转账单号 10001073012026120400471992775115
+        交易服务
+        对订单有疑惑 发起群收款
+        本服务由财付通提供
+        """
+
+        let transactions = WechatTransactionParser.parse(text: text)
+        XCTAssertFalse(transactions.isEmpty, "没解析出交易")
+        XCTAssertFalse(
+            transactions.contains { $0.isIncome },
+            "扫码付款被记成收入：\(transactions.map { ($0.amount ?? 0, $0.isIncome) })"
+        )
+
+        guard let payment = transactions.first(where: { abs(($0.amount ?? 0) - 25) < 0.001 }) else {
+            XCTFail("没解析出 25.00 这笔：\(transactions.compactMap(\.amount))")
+            return
+        }
+        XCTAssertEqual(payment.merchantName, "老顽童")
+        XCTAssertEqual(payment.billSource, .wechatPay)
+        // 「转账单号」不能把这笔付款判成转账（转账不计收支，钱会从支出里消失）
+        XCTAssertNotEqual(payment.categoryKey, "transfer")
+    }
+
+    /// 同一个页面，OCR 把金额前那个细长的负号漏掉时，也不能变成收入。
+    func test_wechat_qr_payment_without_minus_stays_expense() {
+        let text = """
+        老顽童
+        25.00
+        扫二维码付款-给老顽童
+        当前状态 支付成功
+        收款方备注 二维码收款
+        支付方式 零钱通
+        转账单号 10001073012026120400471992775115
+        """
+
+        let transactions = WechatTransactionParser.parse(text: text)
+        XCTAssertFalse(transactions.isEmpty, "没解析出交易")
+        XCTAssertFalse(transactions.contains { $0.isIncome })
+    }
+
+    /// 真·收款页面必须还是收入：「转账给你 +200.00 已收款」。
+    func test_wechat_incoming_transfer_is_still_income() {
+        let text = """
+        微信支付
+        转账给你
+        +200.00
+        已收款
+        零钱
+        转账时间 2026年12月04日 18:20:11
+        转账单号 10000500012026120400471992775115
+        """
+
+        let transactions = WechatTransactionParser.parse(text: text)
+        guard let first = transactions.first else {
+            XCTFail("没解析出交易")
+            return
+        }
+        XCTAssertEqual(first.amount ?? 0, 200.00, accuracy: 0.0001)
+        XCTAssertTrue(first.isIncome)
+    }
+
+    /// 「对方已收款」是**转账发起方**页面上的话（钱已经到对方账上），仍然是支出。
+    func test_wechat_sent_transfer_with_counterparty_received_is_expense() {
+        let text = """
+        微信支付
+        转账给张三
+        -100.00
+        对方已收款
+        转账说明 还饭钱
+        """
+
+        let transactions = WechatTransactionParser.parse(text: text)
+        XCTAssertFalse(transactions.isEmpty, "没解析出交易")
+        XCTAssertFalse(transactions.contains { $0.isIncome })
+    }
+
+    /// 收入判定的公共规则：字段名不算证据，措辞才算。
+    func test_direction_ignores_collection_labels() {
+        XCTAssertFalse(TransactionDirection.isIncome(text: "收款方备注 二维码收款\n发起群收款\n支付成功"))
+        XCTAssertFalse(TransactionDirection.isIncome(text: "收款方 中国联通\n支付时间 2026-12-03 10:00:00\n实付 18.48"))
+        XCTAssertTrue(TransactionDirection.isIncome(text: "退款成功\n+18.48"))
+        XCTAssertTrue(TransactionDirection.isIncome(text: "已存入零钱"))
+        // 「对方已收款」出现在转账发起方页面：钱到了对方账上，对本账户是支出
+        XCTAssertFalse(TransactionDirection.isIncome(text: "转账给张三\n对方已收款"))
+    }
 }

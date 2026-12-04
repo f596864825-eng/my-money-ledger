@@ -11,3 +11,6 @@ build/
 # SwiftPM
 .build/
 Package.resolved
+
+# 本地下载的 CI 产物
+ci-artifact/

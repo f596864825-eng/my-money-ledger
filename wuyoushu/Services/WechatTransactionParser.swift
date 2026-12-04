@@ -440,7 +440,10 @@ final class WechatTransactionParser {
         for cell in cells where cell.isMerchantKey {
             let value = cell.value
             // 过滤掉常见的非商户内容
+            // 「收款方备注 二维码收款」会被识别成 key=收款方 / value=备注 二维码收款，
+            // 那不是商户名（收款方自己填的备注），挡掉。
             if !value.isEmpty && value.count <= 50 &&
+               !value.hasPrefix("备注") &&
                !datePatternMatches(value) &&
                !value.contains("微信") &&
                !value.contains("支付") {
@@ -625,10 +628,14 @@ final class WechatTransactionParser {
                 transaction.amount = amount.value
                 transaction.date = resolvedDate
                 transaction.billSource = .wechatPay
-                transaction.isIncome = amount.sign == 1
-                transaction.merchantName = extractMerchantFromCells(cells)
+                // 「收款金额」这种单元格本身就是收入；其余按页面措辞判定。
+                // 老实现写的是 `amount.sign == 1`，而解析器把「没读到符号」也记成 1，
+                // 于是任何带金额标签的支出页都会被判成收入。
+                transaction.isIncome = cells.contains(where: { $0.isIncomeAmountKey })
+                    || TransactionDirection.isIncome(text: fullText, amountSign: amount.sign == -1 ? -1 : nil)
+                transaction.merchantName = TransactionDirection.payee(in: fullText) ?? extractMerchantFromCells(cells)
                 transaction.note = extractNoteFromCells(cells)
-                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: amount.sign == 1)
+                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: transaction.isIncome)
                 // AChai对齐新增字段
                 transaction.fundName = extractFundNameFromCells(cells) ?? extractFundName(from: fullText)
                 transaction.toBiz = extractToBizFromCells(cells) ?? extractToBiz(from: fullText)
@@ -648,10 +655,13 @@ final class WechatTransactionParser {
                 transaction.amount = amount.value
                 transaction.date = resolvedDate
                 transaction.billSource = .wechatPay
-                transaction.isIncome = amount.sign == 1
-                transaction.merchantName = extractMerchantFromText(fullText)
+                transaction.isIncome = TransactionDirection.isIncome(
+                    text: fullText,
+                    amountSign: amount.sign == -1 ? -1 : nil
+                )
+                transaction.merchantName = TransactionDirection.payee(in: fullText) ?? extractMerchantFromText(fullText)
                 transaction.note = extractNoteFromText(fullText)
-                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: amount.sign == 1)
+                transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: transaction.isIncome)
                 // AChai对齐新增字段
                 transaction.fundName = extractFundName(from: fullText)
                 transaction.toBiz = extractToBiz(from: fullText)
@@ -686,7 +696,8 @@ final class WechatTransactionParser {
             transaction.date = resolvedDate
             transaction.billSource = .wechatPay
             transaction.isIncome = candidate.isIncome
-            transaction.merchantName = candidate.merchant
+            // 「扫二维码付款-给老顽童」这种标题里就是收款人，比附近的候选更可靠
+            transaction.merchantName = TransactionDirection.payee(in: fullText) ?? candidate.merchant
             transaction.note = candidate.note
             transaction.categoryKey = detectCategory(from: fullText, merchant: candidate.merchant, isIncome: candidate.isIncome)
             // AChai对齐新增字段
@@ -725,8 +736,8 @@ final class WechatTransactionParser {
                     let merchant = findNearbyMerchant(in: lines, rowIndex: rowIndex, colIndex: colIndex)
                     // 查找备注
                     let note = findNearbyNote(in: lines, rowIndex: rowIndex, colIndex: colIndex)
-                    // 判断是否为收入
-                    let isIncome = detectIncomeFromContext(text: text, surroundingText: fullText)
+                    // 判断是否为收入：负号金额一律算支出，其余看页面措辞
+                    let isIncome = detectIncomeFromContext(surroundingText: fullText, amountSign: amount.sign)
                     // AChai风格: 计算与周围元素的空间对齐置信度
                     let alignmentScore = calculateAlignmentScore(
                         rowIndex: rowIndex,
@@ -852,6 +863,15 @@ final class WechatTransactionParser {
 
                 guard let value = Double(absoluteStr) else { continue }
 
+                // 日期 / 时间里的数字不是金额：
+                // 「转账时间 2026年12月04日 10:00:41」里的 2026、12、04、41 全都会被
+                // 通用数字正则抓到，账单金额于是变成 2026 或 41。
+                if isPartOfDate(text: text, matchRange: matchRange) ||
+                   isPartOfTime(text: text, matchRange: matchRange) ||
+                   isPartOfChineseDate(text: text, matchRange: matchRange) {
+                    continue
+                }
+
                 // 跳过年份-like数字
                 if amountStr.count == 4 && (amountStr.hasPrefix("20") || amountStr.hasPrefix("19")) {
                     if matchRange.upperBound < text.endIndex {
@@ -903,6 +923,23 @@ final class WechatTransactionParser {
             text: text,
             targetRange: matchRange,
             pattern: #"\d{1,2}:\d{1,2}(?::\d{1,2})?"#
+        )
+    }
+
+    /// 中文日期「2026年12月04日」。微信转账页写的是这种格式，
+    /// 上面的 isPartOfDate 只认 -/. 分隔，抓不到。
+    private static func isPartOfChineseDate(text: String, matchRange: Range<String.Index>) -> Bool {
+        if rangeOverlapsPattern(
+            text: text,
+            targetRange: matchRange,
+            pattern: #"\d{4}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"#
+        ) {
+            return true
+        }
+        return rangeOverlapsPattern(
+            text: text,
+            targetRange: matchRange,
+            pattern: #"\d{1,2}\s*月\s*\d{1,2}\s*日"#
         )
     }
 
@@ -994,11 +1031,15 @@ final class WechatTransactionParser {
         // 1) 明写的「商户 / 收款方」标签。
         //    必须从行首开始才算标签行 —— 「长兴县商户_吴尧姣」这种名字里带「商户」两个字的
         //    店名，如果按 contains 判定就会被截成「_吴尧姣」。
+        //    「收款方备注」「对方已收款」是别的字段，不是「收款方 / 对方」，
+        //    否则商户名会变成「备注 二维码收款」「已收款」。
+        let compoundLabels = ["收款方备注", "收款方全称", "付款方备注", "对方已收款", "对方已收钱"]
         for offset in [0, -1, 1] {
             let idx = rowIndex + offset
             guard idx >= 0, idx < lines.count else { continue }
             for obs in lines[idx] {
                 let trimmedText = obs.observation.text.trimmingCharacters(in: .whitespaces)
+                if compoundLabels.contains(where: { trimmedText.hasPrefix($0) }) { continue }
                 guard let label = merchantLabels.first(where: { trimmedText.hasPrefix($0) }),
                       let value = extractValueAfterLabel(trimmedText, labels: [label]) else { continue }
                 let cleaned = OCRSemanticFilter.normalize(value)
@@ -1287,8 +1328,11 @@ final class WechatTransactionParser {
         let lines = text.components(separatedBy: .newlines)
 
         // 1) 明写的「商户 / 收款方」标签（只在行首）
+        //    「收款方备注」「对方已收款」是别的字段，不是商户名
+        let compoundLabels = ["收款方备注", "收款方全称", "付款方备注", "对方已收款", "对方已收钱"]
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if compoundLabels.contains(where: { trimmed.hasPrefix($0) }) { continue }
             guard let label = merchantLabels.first(where: { trimmed.hasPrefix($0) }),
                   let value = extractValueAfterLabel(trimmed, labels: [label]) else { continue }
             let cleaned = OCRSemanticFilter.normalize(value)
@@ -1333,22 +1377,17 @@ final class WechatTransactionParser {
         return nil
     }
 
-    /// 检测是否为收入
-    private static func detectIncomeFromContext(text: String, surroundingText: String) -> Bool {
-        // 检查文本本身是否包含收入关键词
-        if incomeKeywords.contains(where: { text.contains($0) }) {
-            return true
-        }
-
-        // 检查周围文本
-        if incomeKeywords.contains(where: { surroundingText.contains($0) }) {
-            // 确保没有支出关键词
-            if !expenseKeywords.contains(where: { surroundingText.contains($0) }) {
-                return true
-            }
-        }
-
-        return false
+    /// 检测是否为收入（统一走 TransactionDirection）
+    ///
+    /// 老实现只看「收款 / 收到 / 到账」这些字在不在页面上：
+    /// 扫码付款的详情页写着「收款方备注 二维码收款」「发起群收款」，
+    /// 一笔付出去的 25 块就被记成了收入。现在只有「收款成功 / 已到账 / 已存入零钱」
+    /// 这类真正表示钱进了本账户的措辞才算收入，负号金额直接判支出。
+    private static func detectIncomeFromContext(surroundingText: String, amountSign: Int) -> Bool {
+        TransactionDirection.isIncome(
+            text: surroundingText,
+            amountSign: amountSign == -1 ? -1 : nil
+        )
     }
 
     /// 检测类别（统一走 CategoryGuesser，见那边的判定顺序说明）

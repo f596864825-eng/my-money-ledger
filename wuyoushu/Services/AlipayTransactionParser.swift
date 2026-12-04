@@ -648,7 +648,10 @@ final class AlipayTransactionParser {
                 transaction.amount = resolvedAmount.value
                 transaction.date = date
                 transaction.billSource = .alipay
-                transaction.isIncome = resolvedAmount.sign == 1 || cellStatus == .incomeDetail
+                // 「收入详情」页才算收入；其余按页面措辞判（sign 在支付宝解析器里
+                // 表示「有没有读到 + 号」，不是可靠的收支证据）
+                transaction.isIncome = cellStatus == .incomeDetail
+                    || TransactionDirection.isIncome(text: fullText)
                 transaction.merchantName = extractMerchantFromCells(cells)
                 transaction.note = extractNoteFromCells(cells)
                 transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: transaction.isIncome)
@@ -678,7 +681,8 @@ final class AlipayTransactionParser {
                 transaction.amount = finalAmount
                 transaction.date = date
                 transaction.billSource = .alipay
-                transaction.isIncome = amount.sign == 1 || cellStatus == .incomeDetail
+                transaction.isIncome = cellStatus == .incomeDetail
+                    || TransactionDirection.isIncome(text: fullText)
                 transaction.merchantName = extractMerchantFromText(fullText)
                 transaction.note = extractNoteFromText(fullText)
                 transaction.categoryKey = detectCategory(from: fullText, merchant: transaction.merchantName, isIncome: transaction.isIncome)
@@ -984,7 +988,7 @@ final class AlipayTransactionParser {
                     guard !isCardDetailLine(lineText) else { continue }
                     let merchant = findNearbyMerchant(in: lines, rowIndex: rowIndex)
                     let note = findNearbyNote(in: lines, rowIndex: rowIndex)
-                    let isIncome = detectIncomeFromContext(text: text, surroundingText: fullText, cellStatus: cellStatus)
+                    let isIncome = detectIncomeFromContext(surroundingText: fullText, cellStatus: cellStatus)
                     let alignmentScore = calculateAlignmentScore(
                         rowIndex: rowIndex,
                         lines: lines,
@@ -1420,32 +1424,19 @@ final class AlipayTransactionParser {
 
     // MARK: - 收入检测
 
-    private static func detectIncomeFromContext(text: String, surroundingText: String, cellStatus: AlipayCellStatus) -> Bool {
+    private static func detectIncomeFromContext(
+        surroundingText: String,
+        cellStatus: AlipayCellStatus
+    ) -> Bool {
         // alipayCellStatus 优先级最高
         if cellStatus == .incomeDetail {
             return true
         }
-        if cellStatus == .transferDetail {
-            // 转账可能是收入也可能是支出，看具体关键词
-            if surroundingText.contains("收到转账") || surroundingText.contains("转入") {
-                return true
-            }
-            return false
-        }
 
-        // 检查文本本身
-        if incomeKeywords.contains(where: { text.contains($0) }) {
-            return true
-        }
-
-        // 检查周围文本
-        if incomeKeywords.contains(where: { surroundingText.contains($0) }) {
-            if !expenseKeywords.contains(where: { surroundingText.contains($0) }) {
-                return true
-            }
-        }
-
-        return false
+        // 其它情况（含转账详情）统一走 TransactionDirection：
+        // 「收款方」「二维码收款」这类字段名不算收入证据，
+        // 只有「收款成功 / 已到账 / 退款成功」才算。
+        return TransactionDirection.isIncome(text: surroundingText)
     }
 
     // MARK: - 类别检测

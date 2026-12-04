@@ -155,6 +155,26 @@ final class CategoryGuesserTests: XCTestCase {
         XCTAssertEqual(CategoryGuesser.guess(text: "转给你 200", merchant: nil, isIncome: true), "other_income")
     }
 
+    // MARK: - 扫码付款不是转账
+
+    /// 微信个人收款详情页：「扫二维码付款-给老顽童」同样印着「转账单号」「转账时间」。
+    /// 老实现靠「转账单号」判成转账，而转账不计收支 —— 这笔 25 元的支出会从账本里消失。
+    func test_qr_payment_to_person_is_not_transfer() {
+        let text = """
+        老顽童
+        -25.00
+        扫二维码付款-给老顽童
+        当前状态 支付成功
+        收款方备注 二维码收款
+        支付方式 零钱通
+        转账时间 2026年12月04日 10:00:41
+        转账单号 10001073012026120400471992775115
+        """
+        let key = CategoryGuesser.guess(text: text, merchant: "老顽童", isIncome: false)
+        XCTAssertNotEqual(key, "transfer")
+        XCTAssertEqual(key, "other")
+    }
+
     // MARK: - 合法性
 
     /// 解析器返回的 key 必须都能在分类表里找到，否则界面上是空白格子。

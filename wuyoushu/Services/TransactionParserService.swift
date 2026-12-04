@@ -33,7 +33,11 @@ enum OCRSemanticFilter {
             "广告", "积分", "优惠券", "立即领取", "长按可以分享",
             // 微信 / 支付宝详情页底部的固定文案，既不是商户也不是备注
             "账单管理", "计入收支", "使用记账本", "查看往来记录", "往来流水证明",
-            "推荐服务", "为您推荐", "领银行卡立减金", "去查看", "查看全部"
+            "推荐服务", "为您推荐", "领银行卡立减金", "去查看", "查看全部",
+            // 个人收款 / 转账详情页的字段名和按钮
+            "转账单号", "转账时间", "转账说明", "转账单",
+            "收款方备注", "收款方全称", "当前状态", "交易详情", "交易服务",
+            "对订单有疑惑", "发起群收款", "留言", "主页", "本服务由财付通提供"
         ])
 
     static func normalize(_ text: String) -> String {
@@ -1378,19 +1382,13 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
 
     // MARK: - Income Detection
 
+    /// 收入判定统一走 TransactionDirection。
+    ///
+    /// 老实现这里是「收入词 + 支出词都命中时，再单独看 `text.contains("收款")` 就返回收入」，
+    /// 而微信、支付宝的支出详情页上「收款方备注 / 二维码收款 / 发起群收款」一堆「收款」，
+    /// 扫码付款于是被记成收入。
     private func detectIncome(from text: String, amountSign: Int?) -> Bool {
-        if amountSign == 1 { return true }
-        if amountSign == -1 { return false }
-
-        let hasIncomeKeyword = Self.incomeKeywords.contains { text.contains($0) }
-        let hasExpenseKeyword = Self.expenseKeywords.contains { text.contains($0) }
-
-        if hasIncomeKeyword && !hasExpenseKeyword { return true }
-        if hasExpenseKeyword && !hasIncomeKeyword { return false }
-        if text.contains("退款") || text.contains("收款") || text.contains("到账") { return true }
-        if text.contains("支出") || text.contains("付款") || text.contains("消费") { return false }
-
-        return false
+        TransactionDirection.isIncome(text: text, amountSign: amountSign)
     }
 
     // MARK: - Label Value
