@@ -1067,7 +1067,7 @@ struct FinanceOverviewView: View {
                     .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(vm.accounts.liabilityCards.count) 张卡在用")
+                    Text("\(vm.accounts.liabilityCards.count) 项待还")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color.textPrimary)
                     Text(collapsedCreditSubtitle)
