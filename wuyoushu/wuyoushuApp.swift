@@ -476,6 +476,9 @@ struct AssetLifeApp: App {
                             balanceSnapshot = nil
                         }
                     )
+                    // 卡片里的输入草稿是 @State，换一张新截图时必须重建视图，
+                    // 否则会沿用上一张截图的草稿，看起来像「数字没更新」。
+                    .id(snapshot.id)
                     .zIndex(999)
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))

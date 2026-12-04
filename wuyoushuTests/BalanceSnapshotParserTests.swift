@@ -274,7 +274,9 @@ final class BalanceSnapshotParserTests: XCTestCase {
         XCTAssertEqual(result.count, 1)
         XCTAssertEqual(result.first?.target, .card(cards[3].id))
         XCTAssertEqual(result.first?.owed ?? 0, 1234.56, accuracy: 0.001)
-        XCTAssertEqual(result.first?.creditLimit ?? 0, 29000, accuracy: 0.001)
+        // 截图给的是「当前可借额度 29,000」，总额度要加上已借的 1,234.56，
+        // 否则首页算出来的可用额度会比真实值少一截
+        XCTAssertEqual(result.first?.creditLimit ?? 0, 30234.56, accuracy: 0.001)
         XCTAssertEqual(result.first?.dueDay, 8)
     }
 

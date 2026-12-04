@@ -1012,6 +1012,7 @@ struct FinanceOverviewView: View {
                 Text("总欠款 \(formatMoney(vm.accounts.totalDebt))")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.expenseRed)
+                    .lineLimit(1)
 
                 Button {
                     Haptics.selection()
@@ -1124,6 +1125,15 @@ struct FinanceOverviewView: View {
         .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
+    /// 额度那一行的说明。借呗没有「额度 / 可用」的说法，用「总额度 / 可借」更贴切。
+    private func limitSummary(for card: CreditCard) -> String {
+        guard card.limit > 0 else { return "没填额度" }
+        if card.kind == .jiebei {
+            return "总额度 \(formatMoney(card.limit)) · 可借 \(formatMoney(card.availableLimit))"
+        }
+        return "额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))"
+    }
+
     private func creditCardRow(_ card: CreditCard) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             // 卡片主体单独是一个 Button，还款按钮放在它外面 ——
@@ -1149,9 +1159,8 @@ struct FinanceOverviewView: View {
                     }
                     HStack {
                         // 花呗的额度经常留空，写「额度 ¥0.00 · 可用 ¥0.00」反而像出错了
-                        Text(card.limit > 0
-                             ? "额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))"
-                             : "没填额度")
+                        // 借呗的「可用」是「还能借多少」，换个说法更不容易误解
+                        Text(limitSummary(for: card))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(card.limit > 0 ? Color.textSecondary : Color.textTertiary)
                         Spacer()

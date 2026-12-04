@@ -170,10 +170,15 @@ enum BalanceSnapshotParser {
             lines: lines
         )
         // 可借额度 = 还能借多少，不是欠了多少，别和 owed 混
-        suggestion.creditLimit = labelledAmount(
-            labels: ["可借额度", "剩余额度", "总额度", "借款额度"],
-            lines: lines
-        )
+        let available = labelledAmount(labels: ["可借额度", "剩余额度"], lines: lines)
+        let totalLimit = labelledAmount(labels: ["总额度", "借款额度"], lines: lines)
+        if let totalLimit {
+            suggestion.creditLimit = totalLimit
+        } else if let available {
+            // 只给「当前可借额度」时，加上已借的才是总额度，
+            // 否则首页的「可用额度」会比真实值少一截（少了已经借走的那部分）
+            suggestion.creditLimit = available + (suggestion.owed ?? 0)
+        }
         suggestion.dueDay = labelledDay(labels: ["还款日", "到期还款日"], lines: lines)
 
         return suggestion.hasAnyValue ? suggestion : nil
