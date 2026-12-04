@@ -236,8 +236,9 @@ final class MoneyAccountStore: ObservableObject {
     /// 写成基准意味着「此刻账上确实是这个数」，之后的新账在它上面加减。
     /// 如果只改显示值，下一次重算就会把它冲掉。
     @discardableResult
-    func apply(_ suggestion: BalanceSnapshotSuggestion, at date: Date = Date()) -> [BalanceCalibration] {
+    func apply(_ suggestion: BalanceSnapshotSuggestion, at date: Date = Date()) -> Bool {
         var created: [BalanceCalibration] = []
+        var didUpdateInfo = false
 
         switch suggestion.target {
         case .asset(let kind):
@@ -302,25 +303,29 @@ final class MoneyAccountStore: ObservableObject {
                     )
                 }
                 // 额度和账单日只是信息，不影响已经记过的钱，直接更新
-                if let limit = suggestion.creditLimit, limit > 0 {
+                if let limit = suggestion.creditLimit, limit > 0,
+                   abs(limit - accounts.creditCards[index].limit) > 0.005 {
                     accounts.creditCards[index].limit = limit
+                    didUpdateInfo = true
                 }
-                if let billDay = suggestion.billDay {
+                if let billDay = suggestion.billDay, accounts.creditCards[index].billDay != billDay {
                     accounts.creditCards[index].billDay = billDay
+                    didUpdateInfo = true
                 }
-                if let dueDay = suggestion.dueDay {
+                if let dueDay = suggestion.dueDay, accounts.creditCards[index].repaymentDay != dueDay {
                     accounts.creditCards[index].repaymentDay = dueDay
+                    didUpdateInfo = true
                 }
             }
         }
 
-        guard !created.isEmpty else { return [] }
+        guard !created.isEmpty || didUpdateInfo else { return false }
         persist()
         for record in created {
             BalanceCalibrationStore.shared.add(record)
         }
         reconcileFromMainContext()
-        return created
+        return true
     }
 
     /// 撤销一条校准：把基准放回原样，再重算一次，两边自然还原。

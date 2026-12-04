@@ -21,7 +21,11 @@ struct BalanceSnapshotData: Identifiable {
         store: MoneyAccountStore
     ) -> BalanceSnapshotData {
         let accounts = store.accounts
-        let rows: [BalanceSnapshotRow] = suggestions.map { suggestion in
+        // 最多列 4 条：卡片只是一张提示，不是列表页。
+        // 这里截断，是为了让「看到的」和「采纳的」是同一批，不会出现
+        // 界面上只显示 4 张卡、实际却改了 5 张的情况。
+        let visible = Array(suggestions.prefix(4))
+        let rows: [BalanceSnapshotRow] = visible.map { suggestion in
             switch suggestion.target {
             case .asset(let kind):
                 let old = store.balance(for: kind)
@@ -64,7 +68,7 @@ struct BalanceSnapshotData: Identifiable {
                 )
             }
         }
-        return BalanceSnapshotData(rows: rows, suggestions: suggestions)
+        return BalanceSnapshotData(rows: rows, suggestions: visible)
     }
 
     private static func money(_ value: Double) -> String {

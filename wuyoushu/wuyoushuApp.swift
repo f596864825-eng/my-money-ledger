@@ -636,11 +636,12 @@ struct AssetLifeApp: App {
             guard let shot = await ScreenshotDetector.shared.latestScreenshot() else { return }
             // 同一张截图只处理一次，否则每次切回前台都会重新识别、重复弹卡片
             guard !ScreenshotDetector.shared.hasProcessed(shot.identifier) else { return }
-            ScreenshotDetector.shared.markProcessed(shot.identifier)
 
             let image = shot.image
             // Run OCR with spatial details on the screenshot
             guard let ocrResult = try? await ProductionOCRService.shared.recognizeTextWithDetails(from: image) else { return }
+            // OCR 成功之后再标记，避免偶发的识别失败把这张截图永久跳过
+            ScreenshotDetector.shared.markProcessed(shot.identifier)
 
             // 1) 先按余额页解析。这一步本身会主动跳过「有交易单号」的账单截图，
             //    所以不会把一笔支出误当成余额；反过来，账单页却可能被交易解析器
@@ -685,8 +686,8 @@ struct AssetLifeApp: App {
     private func applyBalanceSnapshot(_ data: BalanceSnapshotData) {
         let store = MoneyAccountStore.shared
         var appliedCount = 0
-        for suggestion in data.suggestions {
-            appliedCount += store.apply(suggestion).count
+        for suggestion in data.suggestions where store.apply(suggestion) {
+            appliedCount += 1
         }
         balanceSnapshot = nil
         if appliedCount > 0 {
