@@ -92,6 +92,69 @@ enum TransactionDirection {
         return incomeHit != nil
     }
 
+    // MARK: - 页面级方向（最终仲裁）
+
+    /// 金额自带的正负号 —— 全页最硬的证据。
+    ///
+    /// 只认「整行只有一笔带符号金额」的行：微信/支付宝详情页顶部那笔大金额就是这样排的
+    /// （`-25.00` / `+200.00`）。列表页每行也带各自的正负号，所以这里按**金额**匹配，
+    /// 只影响金额对得上的那一笔，不会把整页刷成同一个方向。
+    static func direction(forAmount amount: Double, in text: String) -> Bool? {
+        for entry in signedStandaloneAmounts(in: text) {
+            if abs(entry.value - amount) < 0.011 { return entry.isPositive }
+        }
+        return nil
+    }
+
+    /// 整页的方向证据，不看具体金额。没有把握时返回 nil。
+    ///
+    /// 顺序：退款 → 强收入措辞 → 明确支出措辞。
+    static func pageDirection(in text: String) -> Bool? {
+        // 页面里只有一笔带符号金额时，这笔的方向就是整页的方向。
+        // 详情页必然是这个形状（顶部只有一笔大金额）；
+        // 账单列表一页几十行、收支混排，这里会返回 nil，避免把整页刷成同一个方向。
+        if let single = singleAmountPageDirection(in: text) { return single }
+
+        let masked = maskedLabels(in: text)
+
+        if containsAny(masked, ["退款", "退回", "返现", "撤销"]) { return true }
+        if firstMatch(in: masked, phrases: strongIncomePhrases) != nil { return true }
+        if firstMatch(in: masked, phrases: expensePhrases) != nil { return false }
+        return nil
+    }
+
+    /// 整页只有一笔带符号金额时返回它的方向（详情页就是这个形状）。
+    static func singleAmountPageDirection(in text: String) -> Bool? {
+        let amounts = signedStandaloneAmounts(in: text)
+        guard amounts.count == 1 else { return nil }
+        return amounts[0].isPositive
+    }
+
+    /// 找出「整行只有一笔带符号金额」的行。
+    private static func signedStandaloneAmounts(in text: String) -> [(value: Double, isPositive: Bool)] {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"^([+\-−–—－])\s*[¥￥]?\s*(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)$"#
+        ) else { return [] }
+
+        var result: [(value: Double, isPositive: Bool)] = []
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty, line.count <= 14 else { continue }
+
+            let range = NSRange(line.startIndex..., in: line)
+            guard let match = regex.firstMatch(in: line, options: [], range: range),
+                  let signRange = Range(match.range(at: 1), in: line),
+                  let numberRange = Range(match.range(at: 2), in: line) else { continue }
+
+            let digits = line[numberRange].replacingOccurrences(of: ",", with: "")
+            guard let value = Double(digits) else { continue }
+
+            let sign = String(line[signRange])
+            result.append((value: value, isPositive: sign == "+"))
+        }
+        return result
+    }
+
     // MARK: - 收款人
 
     /// 微信个人收款页没有「商户」字段，标题就是唯一可靠的对方名字：

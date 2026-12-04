@@ -1902,10 +1902,14 @@ extension RuleUpdateService {
         }
 
         // 微信收入关键词
+        //
+        // 「转账」不能出现在这里：微信的**支出**详情页固定带一行「转账时间」「转账单号」，
+        // 而规则是按 contains 匹配的，于是「扫二维码付款-给老顽童 -25.00」这种付出去的钱
+        // 被这条规则判成收入（规则结果会覆盖解析器算出来的方向）。
+        // 转账收/支本来就两向，交给页面上的正负号和措辞判，不靠关键词。
         let weIncomeRules = [
             ("红包", "redpacket_income", KeywordListType.weIncome),
             ("退款", "refund", KeywordListType.weIncome),
-            ("转账", "transfer", KeywordListType.weIncome),
             ("工资", "salary", KeywordListType.weIncome),
         ]
 

@@ -1,4 +1,5 @@
 import XCTest
+import CoreGraphics
 @testable import AssetLife
 
 /// 付款方式：平台（微信/支付宝）+ 工具（信用卡尾号/花呗/零钱）+ 月度统计分组。
@@ -953,5 +954,136 @@ final class PaymentMethodTests: XCTestCase {
         XCTAssertTrue(TransactionDirection.isIncome(text: "已存入零钱"))
         // 「对方已收款」出现在转账发起方页面：钱到了对方账上，对本账户是支出
         XCTAssertFalse(TransactionDirection.isIncome(text: "转账给张三\n对方已收款"))
+    }
+
+    // MARK: - 页面级方向仲裁
+
+    /// 整页方向的第一证据是那笔大金额自带的正负号，并且要按金额匹配，
+    /// 免得把账单列表里别的行的符号套到这一笔上。
+    func test_page_direction_reads_signed_amount_line() {
+        let page = """
+        10:01
+        老顽童
+        -25.00
+        扫二维码付款-给老顽童
+        当前状态 支付成功
+        """
+
+        XCTAssertFalse(TransactionDirection.direction(forAmount: 25, in: page) ?? true)
+        XCTAssertNil(TransactionDirection.direction(forAmount: 26, in: page))
+        XCTAssertFalse(TransactionDirection.pageDirection(in: page) ?? true)
+
+        let incomePage = """
+        微信支付
+        转账给你
+        +200.00
+        已收款
+        """
+        XCTAssertTrue(TransactionDirection.direction(forAmount: 200, in: incomePage) ?? false)
+        XCTAssertTrue(TransactionDirection.pageDirection(in: incomePage) ?? false)
+
+        // 全角减号 / 数学减号都要认
+        XCTAssertFalse(TransactionDirection.direction(forAmount: 25, in: "－25.00\n支付成功") ?? true)
+        XCTAssertFalse(TransactionDirection.direction(forAmount: 25, in: "−25.00\n支付成功") ?? true)
+    }
+
+    /// 整条链路（含内置关键词规则）跑这张「扫二维码付款-给老顽童」：
+    /// 微信默认收入规则里有裸词「转账」，而这一页固定印着「转账时间 / 转账单号」，
+    /// 规则命中后会把方向改成收入。页面上的 `-25.00` 必须能把它掰回支出。
+    func test_qr_payment_stays_expense_through_rule_engine() {
+        let text = """
+        10:01
+        账单详情
+        老顽童
+        主页 交易详情
+        -25.00
+        扫二维码付款-给老顽童
+        当前状态 支付成功
+        收款方备注 二维码收款
+        支付方式 零钱通
+        转账时间 2026年12月04日 10:00:41
+        转账单号 10001073012026120400471992775115
+        交易服务
+        对订单有疑惑 发起群收款
+        本服务由财付通提供
+        """
+
+        let parsed = MockTransactionParserService().parse(text)
+        XCTAssertFalse(parsed.isEmpty, "没解析出交易")
+
+        guard let payment = parsed.first(where: { abs(($0.amount ?? 0) - 25) < 0.001 }) else {
+            XCTFail("没解析出 25.00 这笔：\(parsed.compactMap(\.amount))")
+            return
+        }
+        XCTAssertFalse(payment.isIncome, "扫码付款又被判成收入了")
+        XCTAssertNotEqual(payment.categoryKey, "transfer", "付款不能落转账（转账不计收支，钱会消失）")
+        XCTAssertEqual(payment.merchantName, "老顽童")
+    }
+
+    /// 真的收钱页面不能被上面那道仲裁误伤。
+    func test_incoming_transfer_page_stays_income_through_rule_engine() {
+        let text = """
+        微信支付
+        转账给你
+        +200.00
+        已收款
+        零钱
+        转账时间 2026年12月04日 10:00:41
+        转账单号 10000500012026120400471992775115
+        """
+
+        let parsed = MockTransactionParserService().parse(text)
+        guard let transaction = parsed.first(where: { abs(($0.amount ?? 0) - 200) < 0.001 }) else {
+            XCTFail("没解析出 200.00 这笔：\(parsed.compactMap(\.amount))")
+            return
+        }
+        XCTAssertTrue(transaction.isIncome)
+    }
+
+    /// 真机上走的是带 bbox 的 OCR 链路（不是纯文本链路），这里按截图的行位置造一份，
+    /// 保证「扫码付款 → 收入」不会只在纯文本分支里被修好。
+    func test_qr_payment_stays_expense_through_ocr_pipeline() {
+        let lines = [
+            "10:01",
+            "老顽童",
+            "主页 交易详情",
+            "-25.00",
+            "扫二维码付款-给老顽童",
+            "当前状态 支付成功",
+            "收款方备注 二维码收款",
+            "支付方式 零钱通",
+            "转账时间 2026年12月04日 10:00:41",
+            "转账单号 10001073012026120400471992775115",
+            "本服务由财付通提供"
+        ]
+
+        // Vision 的 boundingBox 原点在左下角：越靠上的行 minY 越大
+        let observations = lines.enumerated().map { index, line in
+            OCRTextObservation(
+                text: line,
+                confidence: 0.95,
+                boundingBox: CGRect(
+                    x: 0.08,
+                    y: 0.94 - CGFloat(index) * 0.06,
+                    width: 0.7,
+                    height: 0.02
+                )
+            )
+        }
+        let ocrLines = observations.map {
+            OCRTextLine(text: $0.text, observations: [$0], yMidpoint: $0.boundingBox.midY)
+        }
+        let ocrResult = OCRResult(
+            fullText: lines.joined(separator: "\n"),
+            observations: observations,
+            lines: ocrLines
+        )
+
+        let parsed = MockTransactionParserService().parse(ocrResult)
+        XCTAssertFalse(parsed.isEmpty, "没解析出交易")
+        XCTAssertFalse(
+            parsed.contains { $0.isIncome },
+            "扫码付款在 OCR 链路上被判成了收入：\(parsed.map { ($0.amount ?? 0, $0.isIncome) })"
+        )
     }
 }

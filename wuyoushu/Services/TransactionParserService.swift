@@ -596,6 +596,17 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
             normalizedText: normalized,
             ocrLines: ocrResult?.lines
         )
+        // 整页的方向证据，只算一次。
+        // 关键词规则（尤其是内置的「转账 → 收入」）和解析器都可能把方向判反，
+        // 这里是最后一道仲裁：页面上印着正负号、写着「支付成功 / 扫二维码付款」，
+        // 就不允许最终结果反向。
+        //
+        // 整页措辞只在「这一页只有一笔」时才拿来用：账单列表一页几十行、收支混排，
+        // 里面只要有一行写着「退款」就会把整页刷成收入。
+        // 多笔场景仍然认「整页只有一笔带符号金额」这种详情页形状。
+        let pageDirection: Bool? = rawCandidates.count == 1
+            ? TransactionDirection.pageDirection(in: normalized)
+            : TransactionDirection.singleAmountPageDirection(in: normalized)
 
         let scoredCandidates: [ScoredTransactionCandidate] = rawCandidates.enumerated().compactMap { index, candidate in
             var base = candidate
@@ -608,10 +619,16 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
             }
 
             let ruleMatches = matchRules(for: base, normalizedText: normalized, ocrResult: ocrResult)
-            let enhanced = applyRuleEnhancement(
+            var enhanced = applyRuleEnhancement(
                 to: base,
                 matches: ruleMatches,
                 categoryStrongOverrideThreshold: strongRuleCategoryThreshold
+            )
+            enhanced = reconcileDirection(
+                of: enhanced,
+                amount: amount,
+                normalizedText: normalized,
+                pageDirection: pageDirection
             )
 
             let ruleScore = Int((ruleMatches.first?.matchScore ?? 0) * 120)
@@ -1351,8 +1368,12 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
     }
 
     private func normalizeRecognizedText(_ text: String) -> String {
-        text
-            .applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text
+        // 注意：`??` 的优先级低于方法链，原来这里写成
+        // `transform(...) ?? text.replacing...replacing...`，
+        // 整条替换链只在 transform 返回 nil 时才执行 —— 也就是永远不执行。
+        // 全角减号 / 全角括号 / 「￥」全都没被归一化，负号金额因此常常丢符号。
+        let halfwidth = text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text
+        return halfwidth
             .replacingOccurrences(of: "\t", with: " ")
             .replacingOccurrences(of: "  +", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "，", with: ",")
@@ -1569,6 +1590,35 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
     // MARK: - Rule Enhancement
 
     /// 应用规则增强（规则分用于排序，规则结果用于候选增强）
+    /// 用页面证据把方向掰回来。
+    ///
+    /// 优先级：这一笔金额自带的正负号 > 整页措辞。两者都没有就保持原判。
+    /// 方向和分类必须一起改，否则会留下「收入 + 转账」这种跨方向的组合 ——
+    /// 转账不计收支，这笔钱会在预算、月支出、净资产里全部消失。
+    private func reconcileDirection(
+        of transaction: ParsedTransaction,
+        amount: Double,
+        normalizedText: String,
+        pageDirection: Bool?
+    ) -> ParsedTransaction {
+        let evidence = TransactionDirection.direction(forAmount: amount, in: normalizedText)
+            ?? pageDirection
+        guard let evidence, evidence != transaction.isIncome else { return transaction }
+
+        var result = transaction
+        result.isIncome = evidence
+
+        let currentKey = result.categoryKey ?? ""
+        if !currentKey.hasPrefix("custom_") {
+            result.categoryKey = CategoryGuesser.guess(
+                text: normalizedText,
+                merchant: result.merchantName ?? result.toBiz,
+                isIncome: evidence
+            )
+        }
+        return result
+    }
+
     private func applyRuleEnhancement(
         to result: ParsedTransaction,
         matches: [RuleMatchResult],
