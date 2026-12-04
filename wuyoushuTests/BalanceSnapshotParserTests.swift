@@ -10,18 +10,18 @@ final class BalanceSnapshotParserTests: XCTestCase {
 
     // MARK: - 夹具
 
-    private func makeCards() -> [CreditCard] {
-        [
-            CreditCard(name: "招商储蓄卡", balance: 5000, last4: "1234", kind: .debit),
-            CreditCard(name: "中信储蓄卡", balance: 800, last4: "5678", kind: .debit),
-            CreditCard(name: "招行信用卡", limit: 20000, owed: 100, last4: "9999", kind: .credit)
-        ]
-    }
+    /// 每次调用 `makeCards()` 都会生成新的 UUID，所以整份测试只保留一份夹具，
+    /// 解析和断言必须引用同一批卡，否则比对永远不相等。
+    private lazy var cards: [CreditCard] = [
+        CreditCard(name: "招商储蓄卡", balance: 5000, last4: "1234", kind: .debit),
+        CreditCard(name: "中信储蓄卡", balance: 800, last4: "5678", kind: .debit),
+        CreditCard(name: "招行信用卡", limit: 20000, owed: 100, last4: "9999", kind: .credit)
+    ]
 
     private func parse(_ text: String) -> [BalanceSnapshotSuggestion] {
         BalanceSnapshotParser.parse(
             lines: text.components(separatedBy: "\n"),
-            cards: makeCards()
+            cards: cards
         )
     }
 
@@ -95,13 +95,13 @@ final class BalanceSnapshotParserTests: XCTestCase {
         """)
 
         XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result.first?.target, .card(makeCards()[0].id))
+        XCTAssertEqual(result.first?.target, .card(cards[0].id))
         XCTAssertEqual(result.first?.balance ?? 0, 12345.67, accuracy: 0.001)
     }
 
     /// 卡列表页：一行一张卡，两张都要认出来。
     func test_card_list_recognises_each_card() {
-        let cards = makeCards()
+        // 直接用类级的 cards 夹具，保证 UUID 一致
         let result = parse("""
         我的银行卡
         招商银行储蓄卡 尾号1234 ¥5,000.00
@@ -142,7 +142,7 @@ final class BalanceSnapshotParserTests: XCTestCase {
         """)
 
         XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result.first?.target, .card(makeCards()[2].id))
+        XCTAssertEqual(result.first?.target, .card(cards[2].id))
         XCTAssertEqual(result.first?.owed ?? 0, 3240, accuracy: 0.001)
         XCTAssertEqual(result.first?.creditLimit ?? 0, 15000, accuracy: 0.001)
         XCTAssertEqual(result.first?.billDay, 12)
