@@ -14,6 +14,7 @@ struct FinanceOverviewView: View {
     private enum HomeSheet: Identifiable {
         case account(MoneyAccountKind)
         case card(CreditCard?, BankCardKind)
+        case repay(CreditCard)
         case backup
         case history
         case whereabouts
@@ -25,6 +26,7 @@ struct FinanceOverviewView: View {
             switch self {
             case .account(let kind): return "account-\(kind.rawValue)"
             case .card(let card, let kind): return "card-\(card?.id.uuidString ?? "new")-\(kind.rawValue)"
+            case .repay(let card): return "repay-\(card.id.uuidString)"
             case .backup: return "backup"
             case .history: return "history"
             case .whereabouts: return "whereabouts"
@@ -34,6 +36,10 @@ struct FinanceOverviewView: View {
             }
         }
     }
+
+    /// 储蓄卡 / 信用卡两块的展开状态。存在本机，下次进来还是上次的样子。
+    @AppStorage("home.debitCardsExpanded") private var debitExpanded = false
+    @AppStorage("home.creditCardsExpanded") private var creditExpanded = false
 
     /// 刚滑掉的账单，用来弹「撤销」。
     private struct DeletedBill: Identifiable {
@@ -52,10 +58,6 @@ struct FinanceOverviewView: View {
 
     private var screenWidth: CGFloat { UIScreen.main.bounds.width }
     private var pagePadding: CGFloat { Constants.Layout.pageHorizontalPadding(for: screenWidth) }
-
-    private var assetKinds: [MoneyAccountKind] {
-        MoneyAccountKind.allCases.filter { !$0.isLiability }
-    }
 
     var body: some View {
         NavigationView {
@@ -112,6 +114,8 @@ struct FinanceOverviewView: View {
                 AccountBalanceEditorView(kind: kind)
             case .card(let card, let kind):
                 CreditCardEditorView(card: card, initialKind: kind)
+            case .repay(let card):
+                RepaymentSheet(card: card)
             case .backup:
                 NavigationView {
                     MoneyBackupView()
@@ -444,9 +448,10 @@ struct FinanceOverviewView: View {
     /// 二是滚动到这一段时它们本来就该是连续的。
     private var accountsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // 储蓄卡已经并进「账户余额」那一块（可展开逐张看余额），
+            // 不再单独占一个区块，否则同一批卡会在首页出现两次。
             balanceSection
             creditCardSection
-            debitCardSection
         }
     }
 
@@ -764,15 +769,28 @@ struct FinanceOverviewView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(title: "账户余额", systemImage: "wallet.bifold")
             VStack(spacing: 0) {
-                ForEach(assetKinds) { kind in
-                    accountRow(kind: kind)
-                    if kind != assetKinds.last {
-                        Divider()
-                            .background(Color.borderSoft)
-                            .padding(.leading, 58)
+                accountRow(kind: .cash)
+                rowDivider
+                accountRow(kind: .wechat)
+                rowDivider
+                accountRow(kind: .alipay)
+                rowDivider
+                debitSummaryRow
+
+                if debitExpanded {
+                    if vm.accounts.debitCards.isEmpty {
+                        emptyDebitInline
+                    } else {
+                        ForEach(vm.accounts.debitCards) { card in
+                            debitInlineRow(card)
+                        }
+                        addDebitInline
                     }
                 }
-                Text("余额请按各账户「现在实际有多少钱」填写，首页净资产据此计算。")
+
+                Text(debitExpanded
+                     ? "点某张卡改它现在的余额；用这张卡付的账会自动从这里减。"
+                     : "储蓄卡余额由各卡汇总，点这一行可以逐张查看和填写。")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -783,6 +801,150 @@ struct FinanceOverviewView: View {
             .dsGroupCard()
         }
         .padding(.top, 4)
+    }
+
+    private var rowDivider: some View {
+        Divider()
+            .background(Color.borderSoft)
+            .padding(.leading, 58)
+    }
+
+    /// 「储蓄卡」这一行不能被直接改数字：它是各张卡余额的合计。
+    private var debitSummaryRow: some View {
+        Button {
+            Haptics.selection()
+            withAnimation(.easeInOut(duration: 0.22)) {
+                debitExpanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: MoneyAccountKind.debit.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary600)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("储蓄卡")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.textPrimary)
+                    Text(debitSubtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.textTertiary)
+                }
+
+                Spacer()
+
+                Text(formatMoney(vm.accounts.debitTotal))
+                    .font(.dsAmount(16, weight: .semibold))
+                    .foregroundStyle(vm.accounts.debitTotal < 0 ? Color.expenseRed : Color.textPrimary)
+
+                Image(systemName: debitExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.textTertiary)
+                    .frame(width: 16)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
+    private var debitSubtitle: String {
+        let cards = vm.accounts.debitCards
+        if cards.isEmpty { return "还没添加" }
+        return "\(cards.count) 张卡"
+    }
+
+    private func debitInlineRow(_ card: CreditCard) -> some View {
+        Button {
+            Haptics.selection()
+            activeSheet = .card(card, .debit)
+        } label: {
+            HStack(spacing: 10) {
+                Rectangle()
+                    .fill(Color.clear)
+                    .frame(width: 44, height: 1)
+
+                Image(systemName: "building.columns.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary600)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.brandPrimary500.opacity(0.10)))
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(card.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.textPrimary)
+                    Text(card.last4.map { "尾号 \($0)" } ?? "没填卡号")
+                        .font(.system(size: 10))
+                        .foregroundStyle(card.last4 == nil ? Color.semanticWarning : Color.textTertiary)
+                }
+
+                Spacer()
+
+                Text(formatMoney(card.balance))
+                    .font(.dsAmount(14, weight: .semibold))
+                    .foregroundStyle(card.balance < 0 ? Color.expenseRed : Color.textPrimary)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.textTertiary)
+            }
+            .padding(.trailing, 14)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
+    private var addDebitInline: some View {
+        Button {
+            Haptics.selection()
+            activeSheet = .card(nil, .debit)
+        } label: {
+            HStack(spacing: 8) {
+                Rectangle()
+                    .fill(Color.clear)
+                    .frame(width: 44, height: 1)
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary500)
+                Text("添加储蓄卡")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.textSecondary)
+                Spacer()
+            }
+            .padding(.trailing, 14)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+    }
+
+    private var emptyDebitInline: some View {
+        Button {
+            Haptics.selection()
+            activeSheet = .card(nil, .debit)
+        } label: {
+            HStack(spacing: 8) {
+                Rectangle()
+                    .fill(Color.clear)
+                    .frame(width: 44, height: 1)
+                Text("还没有储蓄卡，加一张才能按卡记余额")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.textSecondary)
+                Spacer()
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary500)
+            }
+            .padding(.trailing, 14)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
     private func accountRow(kind: MoneyAccountKind) -> some View {
@@ -802,7 +964,7 @@ struct FinanceOverviewView: View {
                 Spacer()
                 Text(formatMoney(vm.accounts.assetBalances[kind] ?? 0))
                     .font(.dsAmount(16, weight: .semibold))
-                    .foregroundStyle(Color.textPrimary)
+                    .foregroundStyle((vm.accounts.assetBalances[kind] ?? 0) < 0 ? Color.expenseRed : Color.textPrimary)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color.textTertiary)
@@ -817,92 +979,135 @@ struct FinanceOverviewView: View {
     // MARK: - Credit Card Section
     private var creditCardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "信用卡 / 花呗", systemImage: "creditcard", action: {
-                activeSheet = .card(nil, .credit)
-            })
+            creditSectionHeader
 
             if vm.accounts.liabilityCards.isEmpty {
                 emptyCard
-            } else {
+            } else if creditExpanded {
                 ForEach(vm.accounts.liabilityCards) { card in
                     creditCardRow(card)
                 }
-            }
-        }
-        .padding(.top, 4)
-    }
-
-    // MARK: - 储蓄卡（买单时能精确到「微信里的哪张」）
-
-    private var debitCardSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "储蓄卡", systemImage: "building.columns", action: {
-                activeSheet = .card(nil, .debit)
-            })
-
-            if vm.accounts.debitCards.isEmpty {
-                emptyDebitCard
+                addCreditInline
             } else {
-                ForEach(vm.accounts.debitCards) { card in
-                    debitCardRow(card)
-                }
+                creditCollapsedSummary
             }
         }
         .padding(.top, 4)
     }
 
-    private func debitCardRow(_ card: CreditCard) -> some View {
+    private var creditSectionHeader: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "creditcard")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.brandPrimary600)
+            Text("信用卡 / 花呗")
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.textPrimary)
+
+            Spacer()
+
+            if !vm.accounts.liabilityCards.isEmpty {
+                Text("总欠款 \(formatMoney(vm.accounts.totalDebt))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.expenseRed)
+
+                Button {
+                    Haptics.selection()
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        creditExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 2) {
+                        Text(creditExpanded ? "收起" : "展开")
+                            .font(.system(size: 11, weight: .medium))
+                        Image(systemName: creditExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(Color.brandPrimary600)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule().fill(Color.brandPrimary500.opacity(0.10))
+                    )
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.94))
+            }
+
+            Button {
+                Haptics.selection()
+                activeSheet = .card(nil, .credit)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.brandPrimary600)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.appCardBackground))
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.9))
+        }
+        .padding(.horizontal, 2)
+    }
+
+    /// 收起时不是什么都不显示 —— 给一张汇总卡，一眼看到总欠款和有几张卡。
+    private var creditCollapsedSummary: some View {
         Button {
             Haptics.selection()
-            activeSheet = .card(card, .debit)
+            withAnimation(.easeInOut(duration: 0.22)) {
+                creditExpanded = true
+            }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "building.columns.fill")
-                    .font(.system(size: 13, weight: .semibold))
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "creditcard.fill")
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.brandPrimary600)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(card.name)
-                        .font(.system(size: 14, weight: .medium))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(vm.accounts.liabilityCards.count) 张卡在用")
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color.textPrimary)
-                    Text(card.last4 == nil ? "没填卡号，截图识别对不上" : "尾号 \(card.last4 ?? "")")
+                    Text(collapsedCreditSubtitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(card.last4 == nil ? Color.semanticWarning : Color.textTertiary)
+                        .foregroundStyle(Color.textTertiary)
+                        .lineLimit(1)
                 }
 
-                Spacer()
+                Spacer(minLength: 8)
 
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.textTertiary)
+                Text(formatMoney(vm.accounts.totalDebt))
+                    .font(.dsAmount(18, weight: .bold))
+                    .foregroundStyle(Color.expenseRed)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .contentShape(Rectangle())
             .dsCard(radius: DS.Radius.group)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
-    private var emptyDebitCard: some View {
+    private var collapsedCreditSubtitle: String {
+        let cards = vm.accounts.liabilityCards
+        guard let nearest = cards.min(by: { $0.repaymentDay < $1.repaymentDay }) else { return "" }
+        return "下一笔 \(nearest.repaymentDay) 日还款 · 点开逐张看"
+    }
+
+    private var addCreditInline: some View {
         Button {
             Haptics.selection()
-            activeSheet = .card(nil, .debit)
+            activeSheet = .card(nil, .credit)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.brandPrimary500)
-                Text("添加储蓄卡，买单时能直接选「微信·招商银行(1234)」")
-                    .font(.system(size: 12))
+                Text("添加信用卡或花呗")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color.textSecondary)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+                Spacer()
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: DS.Radius.group, style: .continuous)
@@ -918,50 +1123,87 @@ struct FinanceOverviewView: View {
     }
 
     private func creditCardRow(_ card: CreditCard) -> some View {
-        Button {
-            Haptics.selection()
-            activeSheet = .card(card, card.kind)
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: card.kind.icon)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.brandPrimary600)
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
-                    Text(card.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.textPrimary)
-                    Spacer()
-                    Text(formatMoney(card.owed))
-                        .font(.dsAmount(17, weight: .bold))
-                        .foregroundStyle(Color.expenseRed)
-                }
-                HStack {
-                    // 花呗的额度经常留空，写「额度 ¥0.00 · 可用 ¥0.00」反而像出错了
-                    Text(card.limit > 0
-                         ? "额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))"
-                         : "没填额度")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(card.limit > 0 ? Color.textSecondary : Color.textTertiary)
-                    Spacer()
-                    Text("每月 \(card.repaymentDay) 日还款")
-                        .font(.system(size: 11, weight: .medium))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: card.kind.icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary600)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
+                Text(card.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.textPrimary)
+                Spacer()
+                Text(formatMoney(card.owed))
+                    .font(.dsAmount(17, weight: .bold))
+                    .foregroundStyle(Color.expenseRed)
+            }
+            HStack {
+                // 花呗的额度经常留空，写「额度 ¥0.00 · 可用 ¥0.00」反而像出错了
+                Text(card.limit > 0
+                     ? "额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))"
+                     : "没填额度")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(card.limit > 0 ? Color.textSecondary : Color.textTertiary)
+                Spacer()
+                Text("每月 \(card.repaymentDay) 日还款")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.textTertiary)
+            }
+            .padding(.leading, 42)
+            if card.limit > 0 {
+                ProgressView(value: card.usagePercent)
+                    .tint(Color.mintAccent)
+                    .scaleEffect(x: 1, y: 0.8, anchor: .center)
+                    .padding(.leading, 42)
+            }
+
+            // 还款是这张卡上唯一的动作按钮。放在卡片里而不是藏进编辑页，
+            // 因为还款是高频操作，进两层菜单才能还一笔太绕。
+            HStack(spacing: 8) {
+                if let repaid = monthlyRepaidText(card) {
+                    Text(repaid)
+                        .font(.system(size: 10))
                         .foregroundStyle(Color.textTertiary)
                 }
-                .padding(.leading, 42)
-                if card.limit > 0 {
-                    ProgressView(value: card.usagePercent)
-                        .tint(Color.mintAccent)
-                        .scaleEffect(x: 1, y: 0.8, anchor: .center)
-                        .padding(.leading, 42)
+                Spacer()
+                Button {
+                    Haptics.selection()
+                    activeSheet = .repay(card)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down.left.circle")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("还款")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.brandPrimary600)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.brandPrimary500.opacity(0.10)))
                 }
+                .buttonStyle(PressableButtonStyle(scale: 0.94))
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .dsCard(radius: DS.Radius.group)
+            .padding(.leading, 42)
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.99))
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsCard(radius: DS.Radius.group)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Haptics.selection()
+            activeSheet = .card(card, card.kind)
+        }
+    }
+
+    /// 本月已还的金额，没还过就不显示。
+    private func monthlyRepaidText(_ card: CreditCard) -> String? {
+        let now = Date()
+        let total = vm.accounts.repayments
+            .filter { $0.cardID == card.id && $0.date >= now.startOfMonth && $0.date <= now.endOfMonth }
+            .reduce(0) { $0 + $1.amount }
+        guard total > 0 else { return nil }
+        return "本月已还 \(formatMoney(total))"
     }
 
     private var emptyCard: some View {

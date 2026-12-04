@@ -57,8 +57,13 @@ struct PaymentMethod: Hashable {
     var tool: PaymentTool
     /// 信用卡 / 储蓄卡的后四位，用来对上具体哪张卡
     var last4: String?
+    /// 直接指向卡片本身。
+    ///
+    /// 只靠尾号有个硬伤：没填尾号的卡根本挑不中，多张卡时会合并成一条笼统的「储蓄卡」，
+    /// 记账后就不知道该扣哪张。所以新记录优先带卡片 ID，尾号只作显示和兼容。
+    var cardID: UUID?
 
-    init(platform: PaymentPlatform, tool: PaymentTool, last4: String? = nil) {
+    init(platform: PaymentPlatform, tool: PaymentTool, last4: String? = nil, cardID: UUID? = nil) {
         self.platform = platform
         // 微信里没有花呗，支付宝里也没有「零钱」这种叫法。
         // 遇到非法组合就在这儿纠正一次，免得误识别或历史脏数据显示成「微信·花呗」。
@@ -68,13 +73,19 @@ struct PaymentMethod: Hashable {
             self.tool = tool
         }
         self.last4 = PaymentMethod.normalizedLast4(last4)
+        self.cardID = self.tool == .credit || self.tool == .debit ? cardID : nil
     }
 
     // MARK: - 存储写法
 
     var storageKey: String {
+        // 尾号优先，和 1.3.x 的写法完全一致 —— 已有的账单、统计分组都靠这个格式，
+        // 不能因为加了卡片 ID 就换一套。只有没填尾号的卡才退到 ID。
         if let last4, !last4.isEmpty {
             return "\(platform.rawValue)|\(tool.rawValue)|\(last4)"
+        }
+        if let cardID {
+            return "\(platform.rawValue)|\(tool.rawValue)|id:\(cardID.uuidString)"
         }
         return "\(platform.rawValue)|\(tool.rawValue)"
     }
@@ -85,7 +96,7 @@ struct PaymentMethod: Hashable {
             return nil
         }
 
-        // 新写法：platform|tool|last4
+        // 新写法：platform|tool|last4 或 platform|tool|id:<uuid>
         if raw.contains("|") {
             let parts = raw.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             guard parts.count >= 2,
@@ -93,8 +104,17 @@ struct PaymentMethod: Hashable {
                   let tool = PaymentTool(rawValue: parts[1]) else {
                 return nil
             }
-            let last4 = parts.count >= 3 ? PaymentMethod.normalizedLast4(parts[2]) : nil
-            return PaymentMethod(platform: platform, tool: tool, last4: last4)
+            var last4: String?
+            var cardID: UUID?
+            if parts.count >= 3 {
+                let tail = parts[2]
+                if tail.hasPrefix("id:") {
+                    cardID = UUID(uuidString: String(tail.dropFirst(3)))
+                } else {
+                    last4 = PaymentMethod.normalizedLast4(tail)
+                }
+            }
+            return PaymentMethod(platform: platform, tool: tool, last4: last4, cardID: cardID)
         }
 
         // 老写法：单一账户 key
@@ -177,7 +197,7 @@ struct PaymentMethod: Hashable {
         case .credit:
             return toolTitle(cardName: cardName)
         case .debit:
-            return last4 == nil ? title(cardName: cardName) : toolTitle(cardName: cardName)
+            return (last4 == nil && cardID == nil) ? title(cardName: cardName) : toolTitle(cardName: cardName)
         default:
             return title(cardName: cardName)
         }
@@ -199,8 +219,13 @@ struct PaymentMethod: Hashable {
     }
 
     func matchedCard() -> CreditCard? {
-        guard tool == .credit || tool == .debit, let last4 else { return nil }
+        guard tool == .credit || tool == .debit else { return nil }
         let cards = MoneyAccountStore.shared.accounts.creditCards
+        // 有卡片 ID 就直接认它，这是最准的一条路
+        if let cardID, let found = cards.first(where: { $0.id == cardID }) {
+            return found
+        }
+        guard let last4 else { return nil }
         // 优先按类型匹配：极端情况下储蓄卡和信用卡可能撞尾号
         let expected: BankCardKind = tool == .debit ? .debit : .credit
         return cards.first { $0.last4 == last4 && $0.kind == expected }
@@ -216,10 +241,14 @@ struct PaymentMethod: Hashable {
     var groupKey: String {
         switch tool {
         case .credit:
+            // 尾号优先：同一张卡的新老记录（一个带 id、一个只带尾号）必须归到同一行，
+            // 否则月度统计里这张卡会裂成两条。
             if let last4 { return "credit|\(last4)" }
+            if let cardID { return "credit|id:\(cardID.uuidString)" }
             return "credit|unknown"
         case .debit:
             if let last4 { return "debit|\(last4)" }
+            if let cardID { return "debit|id:\(cardID.uuidString)" }
             return "\(platform.rawValue)|debit"
         case .balance:
             return "\(platform.rawValue)|balance"
@@ -268,7 +297,14 @@ struct PaymentMethod: Hashable {
             }
             for card in physicalCards {
                 let tool: PaymentTool = card.kind == .debit ? .debit : .credit
-                list.append(PaymentMethod(platform: platform, tool: tool, last4: card.last4))
+                list.append(
+                    PaymentMethod(
+                        platform: platform,
+                        tool: tool,
+                        last4: card.last4,
+                        cardID: card.id
+                    )
+                )
             }
             // 一张储蓄卡都没录时，留一条笼统的「储蓄卡」，至少能记「是储蓄卡付的」
             if !physicalCards.contains(where: { $0.kind == .debit }) {
@@ -281,7 +317,8 @@ struct PaymentMethod: Hashable {
                 PaymentMethod(
                     platform: .bank,
                     tool: card.kind == .debit ? .debit : .credit,
-                    last4: card.last4
+                    last4: card.last4,
+                    cardID: card.id
                 )
             }
             if !physicalCards.contains(where: { $0.kind == .debit }) {

@@ -1089,11 +1089,17 @@ final class ImportViewModel: ObservableObject {
                 }
             }
 
+            // 导入前抓一份账户余额。导入结束后按这份还原，
+            // 否则几百条历史账单会把各卡余额一次性扣成巨额负数。
+            let balanceSnapshot = MoneyAccountStore.shared.accounts
+
             let batch = try await importService.executeImport(
                 records: records,
                 invalidDateCount: invalidDateCount,
                 skipSuspectedDuplicates: skipSuspectedDuplicates
             )
+
+            MoneyAccountStore.shared.freezeBalances(from: balanceSnapshot)
 
             importedCount = batch.importedCount
             duplicateCount = batch.duplicateCount

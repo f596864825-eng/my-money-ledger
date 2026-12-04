@@ -86,12 +86,63 @@ enum BankCardKind: String, Codable, CaseIterable, Identifiable {
     var hasCardNumber: Bool { self != .huabei }
 }
 
+/// 账户余额的「基准点」：用户在某一刻填的「这个账户现在有多少钱」。
+///
+/// 显示出来的余额不是靠每一笔记账去加减累加出来的，而是
+/// 「基准 + 基准之后这个账户的净流水」算出来的。这样删一笔、改一笔、
+/// 改付款方式，只要重算一次就回到正确数字，不需要写一套回滚逻辑。
+struct BalanceAnchor: Codable, Hashable {
+    var amount: Double
+    var date: Date
+
+    init(amount: Double, date: Date = Date()) {
+        self.amount = amount
+        self.date = date
+    }
+}
+
+/// 信用卡还款记录。
+///
+/// CoreData 表结构是冻结的（加字段要迁移，有丢数据的风险），
+/// 所以还款不写进账单表，单独存在本机账户数据里；
+/// 重算余额时和流水一起参与，删掉这条还款两个账户都会自动还原。
+struct CreditCardRepayment: Codable, Identifiable, Hashable {
+    var id: UUID
+    /// 还的是哪张卡
+    var cardID: UUID
+    /// 还款金额，正数
+    var amount: Double
+    var date: Date
+    /// 钱从哪个账户出：cash / wechat / alipay / 具体某张储蓄卡
+    var sourceKey: String?
+
+    init(
+        id: UUID = UUID(),
+        cardID: UUID,
+        amount: Double,
+        date: Date = Date(),
+        sourceKey: String? = nil
+    ) {
+        self.id = id
+        self.cardID = cardID
+        self.amount = max(amount, 0)
+        self.date = date
+        self.sourceKey = sourceKey
+    }
+}
+
 /// 一张信用卡 / 储蓄卡 / 花呗的记录
 struct CreditCard: Codable, Identifiable, Hashable {
     var id: UUID
     var name: String
     var limit: Double          // 额度（储蓄卡不用）
-    var owed: Double           // 当前欠款（储蓄卡恒为 0）
+    var owed: Double           // 当前欠款（储蓄卡恒为 0，信用卡是算出来的显示值）
+    /// 储蓄卡余额（信用卡恒为 0）。同样是由基准算出来的显示值。
+    var balance: Double
+    /// 储蓄卡余额基准：用户上次在卡片里填的那一刻有多少钱
+    var balanceAnchor: BalanceAnchor?
+    /// 信用卡 / 花呗欠款基准：用户上次填的欠款，之后的刷卡和还款在这里加减
+    var owedAnchor: BalanceAnchor?
     var repaymentDay: Int      // 每月还款日 1-31（储蓄卡不用）
     var note: String?
     /// 卡号后四位。截图识别靠它认出「这笔是哪张卡刷的」，没有也不影响其他功能。
@@ -104,6 +155,9 @@ struct CreditCard: Codable, Identifiable, Hashable {
         name: String,
         limit: Double = 0,
         owed: Double = 0,
+        balance: Double = 0,
+        balanceAnchor: BalanceAnchor? = nil,
+        owedAnchor: BalanceAnchor? = nil,
         repaymentDay: Int = 1,
         note: String? = nil,
         last4: String? = nil,
@@ -113,6 +167,9 @@ struct CreditCard: Codable, Identifiable, Hashable {
         self.name = name
         self.limit = limit
         self.owed = owed
+        self.balance = balance
+        self.balanceAnchor = balanceAnchor
+        self.owedAnchor = owedAnchor
         self.repaymentDay = min(max(repaymentDay, 1), 31)
         self.note = note
         self.last4 = PaymentMethod.normalizedLast4(last4)
@@ -134,7 +191,8 @@ struct CreditCard: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, limit, owed, repaymentDay, note, last4, kind
+        case id, name, limit, owed, balance, balanceAnchor, owedAnchor,
+             repaymentDay, note, last4, kind
     }
 
     /// 合成的解码不会走 init，这里补一次还款日的范围修正，
@@ -145,6 +203,9 @@ struct CreditCard: Codable, Identifiable, Hashable {
         name = try c.decode(String.self, forKey: .name)
         limit = try c.decodeIfPresent(Double.self, forKey: .limit) ?? 0
         owed = try c.decodeIfPresent(Double.self, forKey: .owed) ?? 0
+        balance = try c.decodeIfPresent(Double.self, forKey: .balance) ?? 0
+        balanceAnchor = try c.decodeIfPresent(BalanceAnchor.self, forKey: .balanceAnchor)
+        owedAnchor = try c.decodeIfPresent(BalanceAnchor.self, forKey: .owedAnchor)
         let rawDay = try c.decodeIfPresent(Int.self, forKey: .repaymentDay) ?? 1
         repaymentDay = min(max(rawDay, 1), 31)
         note = try c.decodeIfPresent(String.self, forKey: .note)
@@ -163,12 +224,23 @@ struct AssetBalance: Codable, Hashable {
 
 /// 全部账户数据的快照，持久化到 UserDefaults
 struct MoneyAccounts: Codable {
+    /// 数据结构版本。1 = 只有手填余额；2 = 余额由「基准 + 流水」算出来。
+    /// 老数据解出来是 1，启动时补一次基准，之后就固定了。
+    var schemaVersion: Int = 2
+    /// 各资产账户的当前余额（显示值，由 AccountLedger 重算后写回）
     var assetBalances: [MoneyAccountKind: Double] = [:]
+    /// 各资产账户的余额基准：用户上次填的那一刻有多少钱
+    var assetAnchors: [MoneyAccountKind: BalanceAnchor] = [:]
     var creditCards: [CreditCard] = []
+    /// 信用卡还款记录（不进 CoreData，重算时一起参与）
+    var repayments: [CreditCardRepayment] = []
 
     private enum CodingKeys: String, CodingKey {
+        case schemaVersion
         case assetBalances
+        case assetAnchors
         case creditCards
+        case repayments
     }
 
     init() {}
@@ -189,7 +261,23 @@ struct MoneyAccounts: Codable {
             }
         }
         assetBalances = balances
+
+        var anchors: [MoneyAccountKind: BalanceAnchor] = [:]
+        if let decoded = try? c.decode([MoneyAccountKind: BalanceAnchor].self, forKey: .assetAnchors) {
+            anchors = decoded
+        } else if let raw = try? c.decode([String: BalanceAnchor].self, forKey: .assetAnchors) {
+            for (key, value) in raw {
+                if let kind = MoneyAccountKind(rawValue: key) {
+                    anchors[kind] = value
+                }
+            }
+        }
+        assetAnchors = anchors
+
         creditCards = (try? c.decode([CreditCard].self, forKey: .creditCards)) ?? []
+        repayments = (try? c.decode([CreditCardRepayment].self, forKey: .repayments)) ?? []
+        // 没有这个字段就是 1.4.0 之前的数据，迁移交给 MoneyAccountStore
+        schemaVersion = (try? c.decode(Int.self, forKey: .schemaVersion)) ?? 1
     }
 
     // MARK: - 默认数据
@@ -197,8 +285,10 @@ struct MoneyAccounts: Codable {
         var m = MoneyAccounts()
         for kind in MoneyAccountKind.allCases where !kind.isLiability {
             m.assetBalances[kind] = 0
+            m.assetAnchors[kind] = BalanceAnchor(amount: 0)
         }
         m.creditCards = []
+        m.repayments = []
         return m
     }
 
@@ -228,9 +318,20 @@ struct MoneyAccounts: Codable {
         creditCards.filter { $0.kind == .debit }
     }
 
-    /// 资产账户合计（不含负债）
+    /// 储蓄卡总余额 = 各张卡余额相加。
+    /// 这是「储蓄卡」那一行显示的数字，它由卡明细算出来，不能单独手填。
+    var debitTotal: Double {
+        debitCards.reduce(0) { $0 + $1.balance }
+    }
+
+    /// 资产账户合计（不含负债）。
+    /// 「储蓄卡」那一格由 debitTotal 覆盖，保证总额和各卡明细对得上。
     var totalAssets: Double {
-        assetBalances.values.reduce(0, +)
+        var sum = 0.0
+        for (kind, value) in assetBalances where kind != .debit {
+            sum += value
+        }
+        return sum + debitTotal
     }
 
     /// 净资产 = 资产 - 负债

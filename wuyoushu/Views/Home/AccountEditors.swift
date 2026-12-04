@@ -10,26 +10,36 @@ struct AccountBalanceEditorView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section(header: Text("当前余额")) {
-                    HStack {
-                        Text("¥")
-                            .font(.dsAmount(22, weight: .semibold))
+                if kind == .debit {
+                    // 储蓄卡没有单一余额，它是各张卡相加的结果。
+                    // 万一被别处打开，也不能让人在这里填一个对不上的总数。
+                    Section(header: Text("储蓄卡余额")) {
+                        Text("储蓄卡余额由各张卡汇总得出，请回到首页展开「储蓄卡」逐张填写。")
+                            .font(.system(size: 13))
                             .foregroundStyle(Color.textSecondary)
-                        TextField("0.00", text: $amountText)
-                            .font(.dsAmount(22, weight: .semibold))
-                            .keyboardType(.decimalPad)
                     }
-                }
-                Section(header: Text("账户")) {
-                    HStack {
-                        Image(systemName: kind.icon)
-                            .foregroundStyle(Color.brandPrimary500)
-                        Text(kind.displayName)
-                            .foregroundStyle(Color.textPrimary)
+                } else {
+                    Section(header: Text("当前余额")) {
+                        HStack {
+                            Text("¥")
+                                .font(.dsAmount(22, weight: .semibold))
+                                .foregroundStyle(Color.textSecondary)
+                            TextField("0.00", text: $amountText)
+                                .font(.dsAmount(22, weight: .semibold))
+                                .keyboardType(.decimalPad)
+                        }
                     }
-                }
-                Section(footer: Text("这里填写你现在这个账户里实际有多少钱。首页的可用现金和净资产会根据它自动更新。")) {
-                    EmptyView()
+                    Section(header: Text("账户")) {
+                        HStack {
+                            Image(systemName: kind.icon)
+                                .foregroundStyle(Color.brandPrimary500)
+                            Text(kind.displayName)
+                                .foregroundStyle(Color.textPrimary)
+                        }
+                    }
+                    Section(footer: Text("这里填写你现在这个账户里实际有多少钱。首页的可用现金和净资产会根据它自动更新。之后用这个账户付的钱会在这里自动减。")) {
+                        EmptyView()
+                    }
                 }
             }
             .navigationTitle("设置余额")
@@ -38,15 +48,17 @@ struct AccountBalanceEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        // 留空表示「不改动」，避免误触把余额清成 0
-                        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !trimmed.isEmpty, let value = Self.parseMoney(trimmed) {
-                            store.setBalance(value, for: kind)
+                if kind != .debit {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存") {
+                            // 留空表示「不改动」，避免误触把余额清成 0
+                            let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty, let value = Self.parseMoney(trimmed) {
+                                store.setBalance(value, for: kind)
+                            }
+                            Haptics.success()
+                            dismiss()
                         }
-                        Haptics.success()
-                        dismiss()
                     }
                 }
             }
@@ -86,9 +98,13 @@ struct CreditCardEditorView: View {
     @State private var name: String = ""
     @State private var limitText: String = ""
     @State private var owedText: String = ""
+    /// 储蓄卡的余额
+    @State private var balanceText: String = ""
     @State private var repaymentDay: Int = 1
     @State private var repayText: String = ""
     @State private var chargeText: String = ""
+    /// 还款的钱从哪个账户出
+    @State private var repaySourceKey: String = ""
     /// 用户输入的完整卡号（或只输后四位），保存时只留后四位
     @State private var cardNumber: String = ""
     @State private var kind: BankCardKind = .credit
@@ -122,7 +138,7 @@ struct CreditCardEditorView: View {
     private var sectionFooter: String {
         switch kind {
         case .debit:
-            return "储蓄卡只用来认付款来源，不计入欠款。卡号填完整的也行，只保存后四位。"
+            return "填这张卡现在有多少钱，用这张卡付的账会自动从这里减。各卡余额会汇总到首页「储蓄卡」那一行。卡号填完整的也行，只保存后四位。"
         case .huabei:
             return "花呗按负债算：填上当前欠款，首页净资产会自动扣掉。额度可以留空。"
         case .credit:
@@ -141,6 +157,31 @@ struct CreditCardEditorView: View {
     private var liveCard: CreditCard? {
         guard let card else { return nil }
         return store.accounts.creditCards.first { $0.id == card.id }
+    }
+
+    /// 还款可以从哪儿出钱：现金、微信、支付宝，以及每一张储蓄卡。
+    private struct RepaySource: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    private var repaymentSources: [RepaySource] {
+        var list: [RepaySource] = [
+            RepaySource(id: "cash", name: "现金"),
+            RepaySource(id: "wechat", name: "微信"),
+            RepaySource(id: "alipay", name: "支付宝")
+        ]
+        for card in store.accounts.debitCards {
+            let key = PaymentMethod(
+                platform: .bank,
+                tool: .debit,
+                last4: card.last4,
+                cardID: card.id
+            ).storageKey
+            let suffix = card.last4.map { "(\($0))" } ?? ""
+            list.append(RepaySource(id: key, name: card.name + suffix))
+        }
+        return list
     }
 
     var body: some View {
@@ -210,11 +251,21 @@ struct CreditCardEditorView: View {
                                     .foregroundStyle(Color.textSecondary)
                             }
                         }
+                    } else {
+                        // 储蓄卡只填余额。之后用这张卡付的钱会自动在这里减。
+                        HStack {
+                            Text("当前余额")
+                            Spacer()
+                            TextField("0.00", text: $balanceText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 120)
+                        }
                     }
                 }
 
                 if isEditing, !isDebit {
-                    Section(header: Text("快速还款"), footer: Text("输入本次还款金额，欠款会立即减少，并同步到首页净资产。")) {
+                    Section(header: Text("快速还款"), footer: Text("输入本次还款金额并选从哪个账户出：信用卡欠款减少，储蓄卡/微信/支付宝的余额同时减少。")) {
                         HStack {
                             Text("还款金额")
                             Spacer()
@@ -223,6 +274,12 @@ struct CreditCardEditorView: View {
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 120)
                         }
+                        Picker("从哪个账户出", selection: $repaySourceKey) {
+                            ForEach(repaymentSources) { source in
+                                Text(source.name).tag(source.id)
+                            }
+                        }
+                        .pickerStyle(.menu)
                         Button {
                             performRepay()
                         } label: {
@@ -275,10 +332,17 @@ struct CreditCardEditorView: View {
                     kind = card.kind
                     limitText = card.limit == 0 ? "" : String(format: "%.2f", card.limit)
                     owedText = card.owed == 0 ? "" : String(format: "%.2f", card.owed)
+                    balanceText = card.balance == 0 ? "" : String(format: "%.2f", card.balance)
                     repaymentDay = card.repaymentDay
                     cardNumber = card.last4 ?? ""
                 } else {
                     kind = initialKind
+                }
+                // 还款默认从第一张储蓄卡出，没有储蓄卡就默认现金
+                if repaySourceKey.isEmpty {
+                    repaySourceKey = store.accounts.debitCards.first.map { card in
+                        PaymentMethod(platform: .bank, tool: .debit, last4: card.last4, cardID: card.id).storageKey
+                    } ?? "cash"
                 }
             }
             .alert("确认删除", isPresented: $showDeleteConfirm) {
@@ -299,11 +363,13 @@ struct CreditCardEditorView: View {
     /// 这样连续还款、或还款后又点「保存」都不会把欠款写回旧值。
     private func performRepay() {
         guard let card, let amount = AccountBalanceEditorView.parseMoney(repayText), amount > 0 else { return }
-        store.repay(cardID: card.id, amount: amount)
+        let source = repaySourceKey.isEmpty ? repaymentSources.first?.id : repaySourceKey
+        store.recordRepayment(cardID: card.id, amount: amount, sourceKey: source)
         if let live = liveCard {
             owedText = live.owed == 0 ? "" : String(format: "%.2f", live.owed)
         }
         repayText = ""
+        ToastCenter.shared.saved("已还 \(String(format: "%.2f", amount))")
         Haptics.success()
     }
 
@@ -320,6 +386,7 @@ struct CreditCardEditorView: View {
     private func save() {
         let trimmedLimit = limitText.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedOwed = owedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBalance = balanceText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // 留空表示不改动（编辑态），新增态留空按 0 处理
         let limit = trimmedLimit.isEmpty
@@ -328,6 +395,9 @@ struct CreditCardEditorView: View {
         let owed = trimmedOwed.isEmpty
             ? (liveCard?.owed ?? 0)
             : (AccountBalanceEditorView.parseMoney(trimmedOwed) ?? liveCard?.owed ?? 0)
+        let balance = trimmedBalance.isEmpty
+            ? (liveCard?.balance ?? 0)
+            : (AccountBalanceEditorView.parseMoney(trimmedBalance) ?? liveCard?.balance ?? 0)
 
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         // 没填名字就用类型名兜底：信用卡 / 储蓄卡 / 花呗
@@ -339,6 +409,8 @@ struct CreditCardEditorView: View {
             // 储蓄卡不是负债，额度和欠款一律按 0 存，免得混进净资产
             limit: isDebit ? 0 : max(limit, 0),
             owed: isDebit ? 0 : max(owed, 0),
+            // 储蓄卡余额允许为负（用户可能忘了补填），这里不夹 0
+            balance: isDebit ? balance : 0,
             repaymentDay: repaymentDay,
             // 花呗没有实体卡，不存尾号，免得去买单时多出一条认不出的卡
             last4: showsCardNumber ? last4Preview : nil,
@@ -351,6 +423,158 @@ struct CreditCardEditorView: View {
         }
         Haptics.success()
         ToastCenter.shared.saved(isEditing ? "已保存" : "已添加")
+        dismiss()
+    }
+}
+
+/// 信用卡还款：填金额、选从哪个账户出，欠款和存款同时变。
+///
+/// 单独做成一个弹层，是因为还款要同时动两个账户 ——
+/// 放在卡片编辑页里既不容易发现，也说不清钱是从哪儿扣的。
+struct RepaymentSheet: View {
+    let card: CreditCard
+    @ObservedObject private var store = MoneyAccountStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var amountText: String = ""
+    @State private var sourceKey: String = ""
+
+    private struct Source: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    private var liveCard: CreditCard? {
+        store.accounts.creditCards.first { $0.id == card.id }
+    }
+
+    private var owed: Double { liveCard?.owed ?? card.owed }
+
+    private var amount: Double {
+        AccountBalanceEditorView.parseMoney(amountText) ?? 0
+    }
+
+    /// 还款可以从哪儿出钱：现金、微信、支付宝，以及每一张储蓄卡。
+    private var sources: [Source] {
+        var list: [Source] = [
+            Source(id: "cash", name: "现金"),
+            Source(id: "wechat", name: "微信"),
+            Source(id: "alipay", name: "支付宝")
+        ]
+        for debit in store.accounts.debitCards {
+            let key = PaymentMethod(
+                platform: .bank,
+                tool: .debit,
+                last4: debit.last4,
+                cardID: debit.id
+            ).storageKey
+            let suffix = debit.last4.map { "(\($0))" } ?? ""
+            list.append(Source(id: key, name: debit.name + suffix))
+        }
+        return list
+    }
+
+    private var selectedSourceName: String {
+        sources.first { $0.id == sourceKey }?.name ?? "未选择"
+    }
+
+    private var remainingOwed: Double {
+        max(owed - amount, 0)
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    HStack {
+                        Text("卡片")
+                        Spacer()
+                        Text(liveCard?.name ?? card.name)
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                    HStack {
+                        Text("当前欠款")
+                        Spacer()
+                        Text(String(format: "¥%.2f", owed))
+                            .foregroundStyle(Color.expenseRed)
+                    }
+                }
+
+                Section(header: Text("还款金额")) {
+                    HStack {
+                        Text("¥")
+                            .font(.dsAmount(20, weight: .semibold))
+                            .foregroundStyle(Color.textSecondary)
+                        TextField("0.00", text: $amountText)
+                            .font(.dsAmount(20, weight: .semibold))
+                            .keyboardType(.decimalPad)
+                    }
+                    if amount > 0 {
+                        HStack {
+                            Text("还完之后欠 \(String(format: "¥%.2f", remainingOwed))")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color.textTertiary)
+                            Spacer()
+                            if amount > owed {
+                                Text("超出欠款的部分不会扣成负数")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.semanticWarning)
+                            }
+                        }
+                    }
+                }
+
+                Section(
+                    header: Text("从哪个账户出"),
+                    footer: Text("这笔钱会从「\(selectedSourceName)」里扣掉，同时这张卡的欠款减少。两边的数字都会立刻变。")
+                ) {
+                    Picker("来源", selection: $sourceKey) {
+                        ForEach(sources) { source in
+                            Text(source.name).tag(source.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+
+                Section {
+                    Button {
+                        performRepay()
+                    } label: {
+                        Text("确认还款")
+                            .frame(maxWidth: .infinity)
+                            .foregroundStyle(amount > 0 ? Color.brandPrimary500 : Color.textTertiary)
+                    }
+                    .disabled(amount <= 0)
+                }
+            }
+            .navigationTitle("还款")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .onAppear {
+                if sourceKey.isEmpty {
+                    sourceKey = store.accounts.debitCards.first.map { debit in
+                        PaymentMethod(
+                            platform: .bank,
+                            tool: .debit,
+                            last4: debit.last4,
+                            cardID: debit.id
+                        ).storageKey
+                    } ?? "cash"
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private func performRepay() {
+        guard amount > 0 else { return }
+        store.recordRepayment(cardID: card.id, amount: amount, sourceKey: sourceKey)
+        ToastCenter.shared.saved("已还 \(String(format: "%.2f", amount))")
+        Haptics.success()
         dismiss()
     }
 }
