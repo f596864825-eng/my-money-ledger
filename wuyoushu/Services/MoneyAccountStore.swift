@@ -147,16 +147,18 @@ final class MoneyAccountStore: ObservableObject {
 
     /// 更新卡片信息。
     ///
-    /// 只改名字、额度、还款日时不能动基准，否则已经积累的流水会白算；
-    /// 用户在编辑页改了「当前欠款 / 当前余额」，才把那个值当成新基准。
+    /// 判据必须是「和旧的**显示值**比」，不能和旧的基准比：
+    /// 编辑页预填的是当前显示余额（基准 + 已发生流水），
+    /// 如果拿它去和基准比，用户只改了个名字，也会被当成「重新填了余额」，
+    /// 把这段时间的流水一次性吃掉。
     func updateCreditCard(_ card: CreditCard) {
         guard let idx = accounts.creditCards.firstIndex(where: { $0.id == card.id }) else { return }
         var updated = card
         let old = accounts.creditCards[idx]
 
         if updated.kind == .debit {
-            let anchorAmount = updated.balanceAnchor?.amount ?? old.balanceAnchor?.amount ?? old.balance
-            if abs(anchorAmount - updated.balance) > 0.005 {
+            if abs(updated.balance - old.balance) > 0.005 {
+                // 用户主动改了余额：把新数字当成新基准，之前的流水不再重复计算
                 updated.balanceAnchor = BalanceAnchor(amount: updated.balance)
             } else {
                 updated.balanceAnchor = old.balanceAnchor
@@ -164,8 +166,7 @@ final class MoneyAccountStore: ObservableObject {
             }
             updated.owed = 0
         } else {
-            let anchorAmount = updated.owedAnchor?.amount ?? old.owedAnchor?.amount ?? old.owed
-            if abs(anchorAmount - updated.owed) > 0.005 {
+            if abs(updated.owed - old.owed) > 0.005 {
                 updated.owedAnchor = BalanceAnchor(amount: updated.owed)
             } else {
                 updated.owedAnchor = old.owedAnchor

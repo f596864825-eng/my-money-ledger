@@ -178,7 +178,7 @@ enum AccountLedger {
         // 3) 还款：目标卡欠款减少，出款账户余额减少
         var repaymentOut: [LedgerAccount: Double] = [:]
         for repayment in accounts.repayments {
-            guard let card = accounts.creditCards.first(where: { $0.id == repayment.cardID }) else { continue }
+            guard accounts.creditCards.contains(where: { $0.id == repayment.cardID }) else { continue }
             let anchor = anchorDates[.card(repayment.cardID)] ?? .distantPast
             guard repayment.date > anchor else { continue }
             cardFlows[repayment.cardID, default: 0] -= repayment.amount

@@ -1124,39 +1124,51 @@ struct FinanceOverviewView: View {
 
     private func creditCardRow(_ card: CreditCard) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: card.kind.icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.brandPrimary600)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
-                Text(card.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.textPrimary)
-                Spacer()
-                Text(formatMoney(card.owed))
-                    .font(.dsAmount(17, weight: .bold))
-                    .foregroundStyle(Color.expenseRed)
-            }
-            HStack {
-                // 花呗的额度经常留空，写「额度 ¥0.00 · 可用 ¥0.00」反而像出错了
-                Text(card.limit > 0
-                     ? "额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))"
-                     : "没填额度")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(card.limit > 0 ? Color.textSecondary : Color.textTertiary)
-                Spacer()
-                Text("每月 \(card.repaymentDay) 日还款")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.textTertiary)
-            }
-            .padding(.leading, 42)
-            if card.limit > 0 {
-                ProgressView(value: card.usagePercent)
-                    .tint(Color.mintAccent)
-                    .scaleEffect(x: 1, y: 0.8, anchor: .center)
+            // 卡片主体单独是一个 Button，还款按钮放在它外面 ——
+            // 如果套一层 onTapGesture，点还款会同时打开编辑页，两个弹层互相盖。
+            Button {
+                Haptics.selection()
+                activeSheet = .card(card, card.kind)
+            } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: card.kind.icon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.brandPrimary600)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.brandPrimary500.opacity(0.12)))
+                        Text(card.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.textPrimary)
+                        Spacer()
+                        Text(formatMoney(card.owed))
+                            .font(.dsAmount(17, weight: .bold))
+                            .foregroundStyle(Color.expenseRed)
+                    }
+                    HStack {
+                        // 花呗的额度经常留空，写「额度 ¥0.00 · 可用 ¥0.00」反而像出错了
+                        Text(card.limit > 0
+                             ? "额度 \(formatMoney(card.limit)) · 可用 \(formatMoney(card.availableLimit))"
+                             : "没填额度")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(card.limit > 0 ? Color.textSecondary : Color.textTertiary)
+                        Spacer()
+                        Text("每月 \(card.repaymentDay) 日还款")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.textTertiary)
+                    }
                     .padding(.leading, 42)
+                    if card.limit > 0 {
+                        ProgressView(value: card.usagePercent)
+                            .tint(Color.mintAccent)
+                            .scaleEffect(x: 1, y: 0.8, anchor: .center)
+                            .padding(.leading, 42)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(PressableButtonStyle(scale: 0.99))
 
             // 还款是这张卡上唯一的动作按钮。放在卡片里而不是藏进编辑页，
             // 因为还款是高频操作，进两层菜单才能还一笔太绕。
@@ -1189,11 +1201,6 @@ struct FinanceOverviewView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard(radius: DS.Radius.group)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            Haptics.selection()
-            activeSheet = .card(card, card.kind)
-        }
     }
 
     /// 本月已还的金额，没还过就不显示。
