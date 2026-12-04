@@ -96,5 +96,6 @@ jobs:
             -only-testing:AssetLifeTests/CategoryDataTests \
             -only-testing:AssetLifeTests/BookkeepingModelTests \
             -only-testing:AssetLifeTests/AccountLedgerTests \
+            -only-testing:AssetLifeTests/BalanceSnapshotParserTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO

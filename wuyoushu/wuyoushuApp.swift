@@ -419,6 +419,7 @@ struct AssetLifeApp: App {
     @StateObject private var toastCenter = ToastCenter.shared
 
     @State private var screenshotBanner: ScreenshotBannerData?
+    @State private var balanceSnapshot: BalanceSnapshotData?
     @State private var hasScheduledConsumption = false
     @State private var hasDonatedLegacyActivities = false
     @AppStorage("didMigrateLegacyShortcutDonations") private var didMigrateLegacyShortcutDonations = false
@@ -465,6 +466,21 @@ struct AssetLifeApp: App {
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
+                if let snapshot = balanceSnapshot {
+                    BalanceSnapshotBannerView(
+                        data: snapshot,
+                        onApply: {
+                            applyBalanceSnapshot(snapshot)
+                        },
+                        onDismiss: {
+                            balanceSnapshot = nil
+                        }
+                    )
+                    .zIndex(999)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
                 if let toast = toastCenter.message {
                     ToastPill(message: toast)
                         .zIndex(1000)
@@ -473,6 +489,7 @@ struct AssetLifeApp: App {
                 }
             }
             .animation(.easeOut(duration: 0.22), value: toastCenter.message)
+            .animation(.easeOut(duration: 0.22), value: balanceSnapshot?.id)
             .onAppear {
                 if #available(iOS 16.0, *) {
                     AssetLifeShortcuts.updateAppShortcutParameters()
@@ -616,9 +633,35 @@ struct AssetLifeApp: App {
     private func checkForNewScreenshot() {
         guard ScreenshotDetector.shared.isEnabled else { return }
         Task {
-            guard let image = await ScreenshotDetector.shared.checkForNewScreenshot() else { return }
+            guard let shot = await ScreenshotDetector.shared.latestScreenshot() else { return }
+            // 同一张截图只处理一次，否则每次切回前台都会重新识别、重复弹卡片
+            guard !ScreenshotDetector.shared.hasProcessed(shot.identifier) else { return }
+            ScreenshotDetector.shared.markProcessed(shot.identifier)
+
+            let image = shot.image
             // Run OCR with spatial details on the screenshot
             guard let ocrResult = try? await ProductionOCRService.shared.recognizeTextWithDetails(from: image) else { return }
+
+            // 1) 先按余额页解析。这一步本身会主动跳过「有交易单号」的账单截图，
+            //    所以不会把一笔支出误当成余额；反过来，账单页却可能被交易解析器
+            //    读成一笔支出（比如把「本期应还」当成消费），所以余额优先更安全。
+            let lines = ocrResult.lines.map { $0.text }
+            let suggestions = BalanceSnapshotParser.parse(
+                lines: lines,
+                cards: MoneyAccountStore.shared.accounts.creditCards
+            )
+            if !suggestions.isEmpty {
+                let data = BalanceSnapshotData.make(
+                    suggestions: suggestions,
+                    store: MoneyAccountStore.shared
+                )
+                await MainActor.run {
+                    balanceSnapshot = data
+                }
+                return
+            }
+
+            // 2) 不是余额页，再按交易账单解析
             let parser = ProductionTransactionParserService()
             let parsedCandidates = parser.parse(ocrResult)
             guard let parsed = parser.bestCandidate(from: parsedCandidates),
@@ -635,6 +678,21 @@ struct AssetLifeApp: App {
                     candidates: payloads
                 )
             }
+        }
+    }
+
+    /// 采纳截图识别出来的余额：写入基准，并留一条可撤销的校准记录。
+    private func applyBalanceSnapshot(_ data: BalanceSnapshotData) {
+        let store = MoneyAccountStore.shared
+        var appliedCount = 0
+        for suggestion in data.suggestions {
+            appliedCount += store.apply(suggestion).count
+        }
+        balanceSnapshot = nil
+        if appliedCount > 0 {
+            toastCenter.show("已按截图更新余额")
+        } else {
+            toastCenter.show("这次没有可更新的数字")
         }
     }
 

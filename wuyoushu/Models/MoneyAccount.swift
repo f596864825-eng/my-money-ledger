@@ -144,6 +144,9 @@ struct CreditCard: Codable, Identifiable, Hashable {
     /// 信用卡 / 花呗欠款基准：用户上次填的欠款，之后的刷卡和还款在这里加减
     var owedAnchor: BalanceAnchor?
     var repaymentDay: Int      // 每月还款日 1-31（储蓄卡不用）
+    /// 每月账单日 1-31。截图识别能读到就填上，读不到留空。
+    /// 可选字段，老数据解出来是 nil，不需要做数据迁移。
+    var billDay: Int?
     var note: String?
     /// 卡号后四位。截图识别靠它认出「这笔是哪张卡刷的」，没有也不影响其他功能。
     var last4: String?
@@ -159,6 +162,7 @@ struct CreditCard: Codable, Identifiable, Hashable {
         balanceAnchor: BalanceAnchor? = nil,
         owedAnchor: BalanceAnchor? = nil,
         repaymentDay: Int = 1,
+        billDay: Int? = nil,
         note: String? = nil,
         last4: String? = nil,
         kind: BankCardKind = .credit
@@ -171,6 +175,7 @@ struct CreditCard: Codable, Identifiable, Hashable {
         self.balanceAnchor = balanceAnchor
         self.owedAnchor = owedAnchor
         self.repaymentDay = min(max(repaymentDay, 1), 31)
+        self.billDay = billDay.map { min(max($0, 1), 31) }
         self.note = note
         self.last4 = PaymentMethod.normalizedLast4(last4)
         self.kind = kind

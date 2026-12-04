@@ -228,6 +228,139 @@ final class MoneyAccountStore: ObservableObject {
         persist()
     }
 
+    // MARK: - 截图识别出来的余额校准
+
+    /// 把一条截图识别结果落成新基准，并留下一条可撤销的记录。
+    ///
+    /// 为什么写「基准」而不是直接改余额：基准是重算的起点，
+    /// 写成基准意味着「此刻账上确实是这个数」，之后的新账在它上面加减。
+    /// 如果只改显示值，下一次重算就会把它冲掉。
+    @discardableResult
+    func apply(_ suggestion: BalanceSnapshotSuggestion, at date: Date = Date()) -> [BalanceCalibration] {
+        var created: [BalanceCalibration] = []
+
+        switch suggestion.target {
+        case .asset(let kind):
+            guard kind != .debit, let value = suggestion.balance else { break }
+            let oldValue = balance(for: kind)
+            let previous = accounts.assetAnchors[kind]
+            accounts.assetAnchors[kind] = BalanceAnchor(amount: value, date: date)
+            accounts.assetBalances[kind] = value
+            created.append(
+                BalanceCalibration(
+                    date: date,
+                    label: suggestion.label,
+                    target: .asset(kind.rawValue),
+                    field: .balance,
+                    oldValue: oldValue,
+                    newValue: value,
+                    previousAnchorAmount: previous?.amount,
+                    previousAnchorDate: previous?.date,
+                    note: "截图识别"
+                )
+            )
+
+        case .card(let id):
+            guard let index = accounts.creditCards.firstIndex(where: { $0.id == id }) else { break }
+            let card = accounts.creditCards[index]
+
+            if card.kind == .debit {
+                guard let value = suggestion.balance else { break }
+                let previous = card.balanceAnchor
+                accounts.creditCards[index].balanceAnchor = BalanceAnchor(amount: value, date: date)
+                accounts.creditCards[index].balance = value
+                created.append(
+                    BalanceCalibration(
+                        date: date,
+                        label: suggestion.label,
+                        target: .card(id),
+                        field: .balance,
+                        oldValue: card.balance,
+                        newValue: value,
+                        previousAnchorAmount: previous?.amount,
+                        previousAnchorDate: previous?.date,
+                        note: "截图识别"
+                    )
+                )
+            } else {
+                if let owed = suggestion.owed {
+                    let previous = card.owedAnchor
+                    accounts.creditCards[index].owedAnchor = BalanceAnchor(amount: owed, date: date)
+                    accounts.creditCards[index].owed = owed
+                    created.append(
+                        BalanceCalibration(
+                            date: date,
+                            label: suggestion.label,
+                            target: .card(id),
+                            field: .owed,
+                            oldValue: card.owed,
+                            newValue: owed,
+                            previousAnchorAmount: previous?.amount,
+                            previousAnchorDate: previous?.date,
+                            note: "截图识别"
+                        )
+                    )
+                }
+                // 额度和账单日只是信息，不影响已经记过的钱，直接更新
+                if let limit = suggestion.creditLimit, limit > 0 {
+                    accounts.creditCards[index].limit = limit
+                }
+                if let billDay = suggestion.billDay {
+                    accounts.creditCards[index].billDay = billDay
+                }
+                if let dueDay = suggestion.dueDay {
+                    accounts.creditCards[index].repaymentDay = dueDay
+                }
+            }
+        }
+
+        guard !created.isEmpty else { return [] }
+        persist()
+        for record in created {
+            BalanceCalibrationStore.shared.add(record)
+        }
+        reconcileFromMainContext()
+        return created
+    }
+
+    /// 撤销一条校准：把基准放回原样，再重算一次，两边自然还原。
+    func undo(_ record: BalanceCalibration) {
+        switch record.target {
+        case .asset(let raw):
+            guard let kind = MoneyAccountKind(rawValue: raw) else { return }
+            if let amount = record.previousAnchorAmount {
+                accounts.assetAnchors[kind] = BalanceAnchor(
+                    amount: amount,
+                    date: record.previousAnchorDate ?? record.date
+                )
+            } else {
+                accounts.assetAnchors[kind] = nil
+            }
+
+        case .card(let id):
+            guard let index = accounts.creditCards.firstIndex(where: { $0.id == id }) else { return }
+            if record.field == .balance {
+                if let amount = record.previousAnchorAmount {
+                    accounts.creditCards[index].balanceAnchor = BalanceAnchor(
+                        amount: amount,
+                        date: record.previousAnchorDate ?? record.date
+                    )
+                } else {
+                    accounts.creditCards[index].balanceAnchor = nil
+                }
+            } else if let amount = record.previousAnchorAmount {
+                accounts.creditCards[index].owedAnchor = BalanceAnchor(
+                    amount: amount,
+                    date: record.previousAnchorDate ?? record.date
+                )
+            }
+        }
+
+        _ = BalanceCalibrationStore.shared.remove(id: record.id)
+        persist()
+        reconcileFromMainContext()
+    }
+
     // MARK: - 导入后对齐
 
     /// 把基准重置成「现在屏幕上显示的数字」。

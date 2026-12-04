@@ -41,6 +41,10 @@ struct AccountBalanceEditorView: View {
                         EmptyView()
                     }
                 }
+
+                if kind != .debit {
+                    BalanceCalibrationSection(target: .asset(kind.rawValue))
+                }
             }
             .navigationTitle("设置余额")
             .navigationBarTitleDisplayMode(.inline)
@@ -316,6 +320,10 @@ struct CreditCardEditorView: View {
                             Text("删除这张卡")
                         }
                     }
+                }
+
+                if let card {
+                    BalanceCalibrationSection(target: .card(card.id))
                 }
             }
             .navigationTitle(isEditing ? "编辑卡片" : "添加卡片")
