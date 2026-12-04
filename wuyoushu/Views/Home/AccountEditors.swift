@@ -48,8 +48,10 @@ struct AccountBalanceEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
-                if kind != .debit {
-                    ToolbarItem(placement: .confirmationAction) {
+                // 条件放在 ToolbarItem 内部：直接在外层写 if 会让
+                // toolbar(content:) 的重载解析产生歧义（ambiguous use）。
+                ToolbarItem(placement: .confirmationAction) {
+                    if kind != .debit {
                         Button("保存") {
                             // 留空表示「不改动」，避免误触把余额清成 0
                             let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
