@@ -70,6 +70,10 @@ enum BalanceSnapshotParser {
 
         let text = lines.joined(separator: "\n")
 
+        // 借呗页也有「额度 / 待还」，先单独认，免得被信用卡分支吃掉
+        if let jiebei = jiebeiSuggestion(lines: lines, text: text, cards: cards) {
+            return [jiebei]
+        }
         if looksLikeCreditBill(text) {
             return creditSuggestions(lines: lines, text: text, cards: cards)
         }
@@ -118,7 +122,11 @@ enum BalanceSnapshotParser {
         // 支付宝的余额页往往只印「余额 / 1,234.56」，不写"支付宝"三个字。
         // 所以：明确提到支付宝/余额宝，或者只有「余额」而没有卡号线索时，都算支付宝。
         let explicit = text.contains("支付宝") || text.contains("余额宝")
+        // 微信页面上也可能出现「余额」（银行卡、支付分页面）。
+        // 有零钱/微信字样时绝不能往支付宝身上认 —— 认错账户比认不出严重得多。
+        let looksLikeWechat = text.contains("零钱") || text.contains("微信")
         let bareBalance = text.contains("余额")
+            && !looksLikeWechat
             && !text.contains("尾号")
             && !text.contains("储蓄卡")
             && !text.contains("借记卡")
@@ -137,6 +145,38 @@ enum BalanceSnapshotParser {
             balance: amount,
             confidence: explicit ? 85 : 70
         )
+    }
+
+    // MARK: - 借呗
+
+    /// 借呗是支付宝里的现金借贷，页面长得像信用卡账单，但没有卡号。
+    /// 账户没建过就不认 —— 认出来也没地方写，反而让人以为已经加上了。
+    private static func jiebeiSuggestion(
+        lines: [String],
+        text: String,
+        cards: [CreditCard]
+    ) -> BalanceSnapshotSuggestion? {
+        guard text.contains("借呗") else { return nil }
+        guard let card = cards.first(where: { $0.kind == .jiebei }) else { return nil }
+
+        var suggestion = BalanceSnapshotSuggestion(
+            target: .card(card.id),
+            label: card.name,
+            confidence: 80
+        )
+        // 「待还」「剩余待还」是还没有还的钱；「总欠款」是备用写法
+        suggestion.owed = labelledAmount(
+            labels: ["待还金额", "剩余待还", "待还", "总欠款", "应还金额", "应还"],
+            lines: lines
+        )
+        // 可借额度 = 还能借多少，不是欠了多少，别和 owed 混
+        suggestion.creditLimit = labelledAmount(
+            labels: ["可借额度", "剩余额度", "总额度", "借款额度"],
+            lines: lines
+        )
+        suggestion.dueDay = labelledDay(labels: ["还款日", "到期还款日"], lines: lines)
+
+        return suggestion.hasAnyValue ? suggestion : nil
     }
 
     // MARK: - 信用卡
@@ -206,21 +246,37 @@ enum BalanceSnapshotParser {
             )]
         }
 
-        // 卡列表页：一行一张卡，行内有尾号也有金额
+        // 卡列表页：一行一张卡，行内有尾号也有金额。
+        // 一行里可能塞了两张卡（Vision 会把并排的两行合成一条），
+        // 所以按尾号逐个切段，各取各的金额。
         var results: [BalanceSnapshotSuggestion] = []
         for line in lines {
-            guard let last4 = last4Tokens(in: line).first,
-                  let card = cards.first(where: { $0.last4 == last4 && $0.kind == .debit }) else { continue }
-            guard let amount = amounts(in: line).max() else { continue }
-            guard !results.contains(where: { $0.target == .card(card.id) }) else { continue }
-            results.append(BalanceSnapshotSuggestion(
-                target: .card(card.id),
-                label: cardLabel(card),
-                balance: amount,
-                confidence: 70
-            ))
+            let tokens = last4Tokens(in: line)
+            guard !tokens.isEmpty else { continue }
+            for token in tokens {
+                guard let card = cards.first(where: { $0.last4 == token && $0.kind == .debit }) else { continue }
+                guard !results.contains(where: { $0.target == .card(card.id) }) else { continue }
+                let segment = segment(after: token, in: line)
+                guard let amount = firstPositiveAmount(in: segment) ?? amounts(in: line).max() else { continue }
+                results.append(BalanceSnapshotSuggestion(
+                    target: .card(card.id),
+                    label: cardLabel(card),
+                    balance: amount,
+                    confidence: tokens.count > 1 ? 60 : 70
+                ))
+            }
         }
         return results
+    }
+
+    /// 尾号之后、下一个尾号之前的那一段，避免把下一张卡的钱算到这张卡头上。
+    private static func segment(after token: String, in line: String) -> String {
+        guard let range = line.range(of: token) else { return line }
+        let tail = String(line[range.upperBound...])
+        if let next = tail.range(of: "尾号") {
+            return String(tail[..<next.lowerBound])
+        }
+        return tail
     }
 
     private static func cardLabel(_ card: CreditCard) -> String {
@@ -232,31 +288,44 @@ enum BalanceSnapshotParser {
 
     // MARK: - 取数
 
-    /// 找「标签 + 金额」。标签同一行没有金额时，往下看两行 ——
+    /// 找「标签 + 金额」。标签同一行没有金额时，往下看几行 ——
     /// 微信零钱页就是标题一行、金额一行的排版。
+    ///
+    /// 排除词是**从行里删掉**，不是「整行跳过」。Vision 常把屏幕上挨得近的
+    /// 两块文字并成一行，比如微信钱包页可能是
+    /// 「零钱 ¥8,500.00 零钱通 ¥1,200.00」；以前遇到含「零钱通」的行
+    /// 直接跳过整行，正确的那一半也一起丢了 —— 这是余额截图「没反应」的主因。
     private static func labelledAmount(
         labels: [String],
         excluding: [String] = [],
         lines: [String]
     ) -> Double? {
-        for label in labels {
-            for (index, line) in lines.enumerated() {
-                guard line.contains(label) else { continue }
-                guard !excluding.contains(where: { line.contains($0) }) else { continue }
+        let cleaned = lines.map { line in
+            excluding.reduce(line) { result, word in
+                result.replacingOccurrences(of: word, with: " ")
+            }
+        }
 
-                if let value = amounts(in: line).first(where: { $0 > 0 }) {
-                    return value
-                }
-                for offset in 1...2 {
+        for label in labels {
+            for (index, line) in cleaned.enumerated() {
+                guard let range = line.range(of: label) else { continue }
+
+                // 只认标签**后面**的金额：标签左边可能是上一列残留的数字
+                let tail = String(line[range.upperBound...])
+                if let value = firstPositiveAmount(in: tail) { return value }
+
+                for offset in 1...3 {
                     let next = index + offset
-                    guard next < lines.count else { break }
-                    if let value = amounts(in: lines[next]).first(where: { $0 > 0 }) {
-                        return value
-                    }
+                    guard next < cleaned.count else { break }
+                    if let value = firstPositiveAmount(in: cleaned[next]) { return value }
                 }
             }
         }
         return nil
+    }
+
+    private static func firstPositiveAmount(in text: String) -> Double? {
+        amounts(in: text).first(where: { $0 > 0 })
     }
 
     /// 找「账单日 / 还款日」后面的日期，统一折算成「每月几号」。
@@ -324,8 +393,13 @@ enum BalanceSnapshotParser {
         ]
         var result: [String] = []
         for pattern in patterns {
-            if let raw = firstMatch(pattern, in: line), !result.contains(raw) {
-                result.append(raw)
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(line.startIndex..., in: line)
+            for match in regex.matches(in: line, range: range) {
+                guard match.numberOfRanges > 1,
+                      let captured = Range(match.range(at: 1), in: line) else { continue }
+                let token = String(line[captured])
+                if !result.contains(token) { result.append(token) }
             }
         }
         return result

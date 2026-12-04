@@ -18,7 +18,7 @@ struct MoneyBackupView: View {
     var body: some View {
         Form {
             Section("账户数据备份") {
-                Text("包含现金、微信、支付宝、储蓄卡余额，以及所有信用卡/花呗的欠款、额度和还款日。文件保存在你选择的位置，不上传任何服务器。")
+                Text("包含现金、微信、支付宝、储蓄卡余额，以及所有信用卡/花呗/借呗的欠款、额度和还款日。文件保存在你选择的位置，不上传任何服务器。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
@@ -39,7 +39,7 @@ struct MoneyBackupView: View {
                 Section("备份预览") {
                     row("导出时间", pendingDate.formatted(date: .abbreviated, time: .shortened))
                     row("手头可用现金", money(pendingAccounts.spendableCash))
-                    row("信用卡/花呗欠款", money(pendingAccounts.totalDebt))
+                    row("信用卡/花呗/借呗欠款", money(pendingAccounts.totalDebt))
                     row("信用卡数量", "\(pendingAccounts.creditCards.count)")
 
                     Button("恢复此备份", role: .destructive) {

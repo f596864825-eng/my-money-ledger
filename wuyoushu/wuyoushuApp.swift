@@ -469,8 +469,8 @@ struct AssetLifeApp: App {
                 if let snapshot = balanceSnapshot {
                     BalanceSnapshotBannerView(
                         data: snapshot,
-                        onApply: {
-                            applyBalanceSnapshot(snapshot)
+                        onApply: { edited in
+                            applyBalanceSnapshot(snapshot, edited: edited)
                         },
                         onDismiss: {
                             balanceSnapshot = nil
@@ -630,10 +630,31 @@ struct AssetLifeApp: App {
         didMigrateLegacyShortcutDonations = true
     }
 
+    /// 相册权限被拒时只提示一次，避免每次切前台都弹。
+    private let photoDeniedToastKey = "photoDeniedToastShown"
+
+    private func notifyPhotoPermissionDenied() {
+        guard !UserDefaults.standard.bool(forKey: photoDeniedToastKey) else { return }
+        UserDefaults.standard.set(true, forKey: photoDeniedToastKey)
+        toastCenter.show("没有相册权限，截图识别用不了。到「设置 → 金库 → 照片」里允许访问")
+    }
+
     private func checkForNewScreenshot() {
         guard ScreenshotDetector.shared.isEnabled else { return }
         Task {
-            guard let shot = await ScreenshotDetector.shared.latestScreenshot() else { return }
+            let outcome = await ScreenshotDetector.shared.scanLatestScreenshot()
+            let shot: ScreenshotDetector.DetectedScreenshot
+            switch outcome {
+            case .screenshot(let found):
+                shot = found
+                UserDefaults.standard.set(false, forKey: photoDeniedToastKey)
+            case .permissionDenied:
+                await MainActor.run { notifyPhotoPermissionDenied() }
+                return
+            case .disabled, .nothingNew:
+                return
+            }
+
             // 同一张截图只处理一次，否则每次切回前台都会重新识别、重复弹卡片
             guard !ScreenshotDetector.shared.hasProcessed(shot.identifier) else { return }
 
@@ -683,11 +704,24 @@ struct AssetLifeApp: App {
     }
 
     /// 采纳截图识别出来的余额：写入基准，并留一条可撤销的校准记录。
-    private func applyBalanceSnapshot(_ data: BalanceSnapshotData) {
+    /// `edited` 是用户在卡片上改过的金额（key 是 suggest 下标）；
+    /// 识别错一位数字时，直接在卡片上改对再采用，不用先忽略再手填。
+    private func applyBalanceSnapshot(_ data: BalanceSnapshotData, edited: [Int: Double]) {
         let store = MoneyAccountStore.shared
         var appliedCount = 0
-        for suggestion in data.suggestions where store.apply(suggestion) {
-            appliedCount += 1
+        for (index, suggestion) in data.suggestions.enumerated() {
+            // final 是 Swift 关键字，不能拿来当变量名
+            var updated = suggestion
+            if let value = edited[index] {
+                if updated.owed != nil {
+                    updated.owed = value
+                } else {
+                    updated.balance = value
+                }
+            }
+            if store.apply(updated) {
+                appliedCount += 1
+            }
         }
         balanceSnapshot = nil
         if appliedCount > 0 {

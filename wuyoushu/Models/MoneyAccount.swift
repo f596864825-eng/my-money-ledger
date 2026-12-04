@@ -51,15 +51,17 @@ enum MoneyAccountKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 一张卡是信用卡、储蓄卡还是花呗。
+/// 一张卡是信用卡、储蓄卡、花呗还是借呗。
 /// 付款来源要精确到「微信里哪张卡」，储蓄卡也得能录入、能带银行名和尾号，
 /// 但它不是负债，不参与欠款和净资产扣减。
-/// 花呗是负债（和信用卡一样有额度、欠款、还款日），但没有卡号，
-/// 所以它只出现在「信用卡 / 花呗」这一块，不进付款来源的卡列表。
+/// 花呗和借呗是负债（和信用卡一样有额度、欠款、还款日），但没有卡号，
+/// 所以它们只出现在「信用卡 / 花呗 / 借呗」这一块，不进付款来源的卡列表。
 enum BankCardKind: String, Codable, CaseIterable, Identifiable {
     case credit
     case debit
     case huabei
+    /// 借呗：支付宝的现金借贷。欠的是钱，但既不是支付方式，也没有卡号。
+    case jiebei
 
     var id: String { rawValue }
 
@@ -68,6 +70,7 @@ enum BankCardKind: String, Codable, CaseIterable, Identifiable {
         case .credit: return "信用卡"
         case .debit: return "储蓄卡"
         case .huabei: return "花呗"
+        case .jiebei: return "借呗"
         }
     }
 
@@ -76,14 +79,15 @@ enum BankCardKind: String, Codable, CaseIterable, Identifiable {
         case .credit: return "creditcard.fill"
         case .debit: return "building.columns.fill"
         case .huabei: return "yensign.circle.fill"
+        case .jiebei: return "yensign.circle"
         }
     }
 
-    /// 算不算负债：信用卡和花呗算，储蓄卡不算。
+    /// 算不算负债：信用卡、花呗、借呗都算，储蓄卡不算。
     var isLiability: Bool { self != .debit }
 
-    /// 有没有卡号：花呗没有实体卡，录尾号没有意义。
-    var hasCardNumber: Bool { self != .huabei }
+    /// 有没有卡号：花呗和借呗没有实体卡，录尾号没有意义。
+    var hasCardNumber: Bool { self == .credit || self == .debit }
 }
 
 /// 账户余额的「基准点」：用户在某一刻填的「这个账户现在有多少钱」。

@@ -32,37 +32,72 @@ final class ScreenshotDetector {
         let identifier: String
     }
 
+    /// 一次扫描的结果。以前只返回 UIImage?，失败原因全被吞掉，
+    /// 于是「没授权」「没有新截图」「图片读不出来」在用户眼里长得一模一样。
+    enum ScanOutcome {
+        case screenshot(DetectedScreenshot)
+        case disabled
+        case permissionDenied
+        case nothingNew
+    }
+
     /// Check for new screenshots taken while app was in background.
     /// Returns the latest screenshot image if found, nil otherwise.
     func checkForNewScreenshot() async -> UIImage? {
-        await latestScreenshot()?.image
+        if case .screenshot(let shot) = await scanLatestScreenshot() {
+            return shot.image
+        }
+        return nil
     }
 
     /// 同 `checkForNewScreenshot()`，额外带上 assets 的 localIdentifier。
     func latestScreenshot() async -> DetectedScreenshot? {
-        guard isEnabled else { return nil }
-
-        let status = PHPhotoLibrary.authorizationStatus()
-        guard status == .authorized || status == .limited else { return nil }
-
-        guard let lastTime = UserDefaults.standard.object(forKey: lastBackgroundKey) as? Date else {
-            return nil
+        if case .screenshot(let shot) = await scanLatestScreenshot() {
+            return shot
         }
+        return nil
+    }
+
+    /// 取「上次离开 App 之后」新产生的截图。
+    ///
+    /// 这里刻意**不用** predicate 里的 `mediaSubtype & %d` 位运算：
+    /// Photos 对位运算的支持随系统版本变化，一旦不支持，fetch 会静默返回空，
+    /// 表现就是「截了图但永远没反应」。改成按时间多取几张、在内存里筛截图类型。
+    func scanLatestScreenshot(now: Date = Date()) async -> ScanOutcome {
+        guard isEnabled else { return .disabled }
+
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return .permissionDenied }
+
+        // 首次使用还没有后台时间戳（比如装完直接从桌面打开就来试），
+        // 这时退回「最近 3 分钟」，否则第一次永远不触发。
+        let since = (UserDefaults.standard.object(forKey: lastBackgroundKey) as? Date)
+            ?? now.addingTimeInterval(-180)
 
         let fetchOptions = PHFetchOptions()
-        fetchOptions.predicate = NSPredicate(
-            format: "creationDate > %@ AND mediaSubtype & %d != 0",
-            lastTime as NSDate,
-            PHAssetMediaSubtype.photoScreenshot.rawValue
-        )
+        fetchOptions.predicate = NSPredicate(format: "creationDate > %@", since as NSDate)
         fetchOptions.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        fetchOptions.fetchLimit = 1
+        // 多取几张：中间可能夹着普通照片，真正的截图不一定排第一。
+        fetchOptions.fetchLimit = 8
 
         let assets = PHAsset.fetchAssets(with: .image, options: fetchOptions)
-        guard let asset = assets.firstObject else { return nil }
-        guard let image = await loadImage(from: asset) else { return nil }
+        var candidate: PHAsset?
+        assets.enumerateObjects { asset, _, stop in
+            guard asset.mediaSubtypes.contains(.photoScreenshot) else { return }
+            candidate = asset
+            stop.pointee = true
+        }
 
-        return DetectedScreenshot(image: image, identifier: asset.localIdentifier)
+        guard let asset = candidate, let image = await loadImage(from: asset) else {
+            return .nothingNew
+        }
+        return .screenshot(DetectedScreenshot(image: image, identifier: asset.localIdentifier))
+    }
+
+    /// 相册权限是不是被用户拒了。用来决定要不要提示去设置里打开。
+    var isPermissionDenied: Bool {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        return status == .denied || status == .restricted
     }
 
     // MARK: - 已处理过的截图
@@ -95,8 +130,24 @@ final class ScreenshotDetector {
         return status == .authorized || status == .limited
     }
 
+    /// 从相册读原图。
+    ///
+    /// `requestImage` 的回调**可能来两次**：iCloud 上的图会先给一张缩略图，
+    /// 再给原图。以前每次回调都 resume continuation，第二次直接触发
+    /// "SWIFT TASK CONTINUATION MISUSE" 把 App 崩掉 —— 截图在 iCloud 里时必现。
+    /// 现在：只接受非 degraded 的最终结果，并且用锁保证只 resume 一次。
     private func loadImage(from asset: PHAsset) async -> UIImage? {
         await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var didResume = false
+            let finish: (UIImage?) -> Void = { image in
+                lock.lock()
+                defer { lock.unlock() }
+                guard !didResume else { return }
+                didResume = true
+                continuation.resume(returning: image)
+            }
+
             let options = PHImageRequestOptions()
             options.deliveryMode = .highQualityFormat
             options.isNetworkAccessAllowed = true
@@ -108,8 +159,21 @@ final class ScreenshotDetector {
                 targetSize: targetSize,
                 contentMode: .default,
                 options: options
-            ) { image, _ in
-                continuation.resume(returning: image)
+            ) { image, info in
+                let info = info ?? [:]
+                if let cancelled = info[PHImageCancelledKey] as? Bool, cancelled {
+                    finish(nil)
+                    return
+                }
+                if info[PHImageErrorKey] != nil {
+                    finish(nil)
+                    return
+                }
+                // 缩略图先到，等原图；拿缩略图做 OCR 只会认错字。
+                if let degraded = info[PHImageResultIsDegradedKey] as? Bool, degraded {
+                    return
+                }
+                finish(image)
             }
         }
     }

@@ -118,7 +118,8 @@ struct CreditCardEditorView: View {
 
     private var isEditing: Bool { card != nil }
     private var isDebit: Bool { kind == .debit }
-    private var isHuabei: Bool { kind == .huabei }
+    /// 花呗和借呗没有实体卡，额度都可以留空
+    private var isCreditLike: Bool { kind == .huabei || kind == .jiebei }
     /// 花呗没有实体卡，也没有还款日之外的东西要填卡号
     private var showsCardNumber: Bool { kind.hasCardNumber }
 
@@ -130,13 +131,14 @@ struct CreditCardEditorView: View {
     /// 编辑已有卡片时类型锁死，免得改类型后欠款、卡号的语义全乱。
     private var availableKinds: [BankCardKind] {
         if let card { return [card.kind] }
-        return initialKind == .debit ? [.debit] : [.credit, .huabei]
+        return initialKind == .debit ? [.debit] : [.credit, .huabei, .jiebei]
     }
 
     private var namePlaceholder: String {
         switch kind {
         case .debit: return "银行名，如 招商银行"
         case .huabei: return "名称，如 花呗"
+        case .jiebei: return "名称，如 借呗"
         case .credit: return "名称，如 招行信用卡"
         }
     }
@@ -147,6 +149,8 @@ struct CreditCardEditorView: View {
             return "填这张卡现在有多少钱，用这张卡付的账会自动从这里减。各卡余额会汇总到首页「储蓄卡」那一行。卡号填完整的也行，只保存后四位。"
         case .huabei:
             return "花呗按负债算：填上当前欠款，首页净资产会自动扣掉。额度可以留空。"
+        case .jiebei:
+            return "借呗按负债算：填上还没还的金额，首页净资产会自动扣掉。额度（可借额度）可以留空。用借呗的钱不用记成消费，只在这里维护欠款和还款。"
         case .credit:
             return "卡号填了以后，微信/支付宝账单截图里出现这张卡，就能自动认出是哪张。卡号填完整的也行，只保存后四位。"
         }
@@ -236,7 +240,7 @@ struct CreditCardEditorView: View {
                         HStack {
                             Text("额度")
                             Spacer()
-                            TextField(isHuabei ? "可留空" : "0.00", text: $limitText)
+                            TextField(isCreditLike ? "可留空" : "0.00", text: $limitText)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 120)
@@ -410,7 +414,7 @@ struct CreditCardEditorView: View {
             : (AccountBalanceEditorView.parseMoney(trimmedBalance) ?? liveCard?.balance ?? 0)
 
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 没填名字就用类型名兜底：信用卡 / 储蓄卡 / 花呗
+        // 没填名字就用类型名兜底：信用卡 / 储蓄卡 / 花呗 / 借呗
         let resolvedName = trimmedName.isEmpty ? kind.displayName : trimmedName
 
         let newCard = CreditCard(

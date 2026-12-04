@@ -1,12 +1,24 @@
 import SwiftUI
+import UIKit
 
 /// 识别结果显示的一行。
+///
+/// 金额行是**可编辑**的：OCR 偶尔会把 8 认成 3、把 .00 读成 .60，
+/// 与其让用户「先忽略再手填」，不如让他就地把数字改对再采用。
+/// 账单日 / 额度这类信息行只读。
 struct BalanceSnapshotRow: Identifiable {
     let id = UUID()
+    /// 对应 `BalanceSnapshotData.suggestions` 的下标，采用时按它写回
+    let index: Int
     let label: String
-    let newValueText: String
-    let oldValueText: String?
-    let deltaText: String?
+    /// 识别出来的金额；nil 表示这行没有金额（只有账单日、额度之类的信息）
+    let value: Double?
+    /// 当前 App 里的旧值，用来算差额
+    let oldValue: Double?
+    /// 信息行展示的文字
+    let infoText: String?
+
+    var isEditable: Bool { value != nil }
 }
 
 /// 顶部「识别到余额」卡片的数据。
@@ -25,28 +37,30 @@ struct BalanceSnapshotData: Identifiable {
         // 这里截断，是为了让「看到的」和「采纳的」是同一批，不会出现
         // 界面上只显示 4 张卡、实际却改了 5 张的情况。
         let visible = Array(suggestions.prefix(4))
-        let rows: [BalanceSnapshotRow] = visible.map { suggestion in
+        let rows: [BalanceSnapshotRow] = visible.enumerated().map { index, suggestion in
             switch suggestion.target {
             case .asset(let kind):
                 let old = store.balance(for: kind)
-                let new = suggestion.balance ?? old
                 return BalanceSnapshotRow(
+                    index: index,
                     label: suggestion.label,
-                    newValueText: money(new),
-                    oldValueText: "当前 " + money(old),
-                    deltaText: delta(new - old)
+                    value: suggestion.balance ?? old,
+                    oldValue: old,
+                    infoText: nil
                 )
 
             case .card(let id):
                 let card = accounts.creditCards.first(where: { $0.id == id })
                 let name = card?.name ?? suggestion.label
                 if let owed = suggestion.owed {
-                    let old = card?.owed ?? 0
+                    // 借呗的欠款不叫「本期应还」，叫「待还」更贴切
+                    let suffix = card?.kind == .jiebei ? "待还" : "本期应还"
                     return BalanceSnapshotRow(
-                        label: "\(name) 本期应还",
-                        newValueText: money(owed),
-                        oldValueText: "当前 " + money(old),
-                        deltaText: delta(owed - old)
+                        index: index,
+                        label: "\(name) \(suffix)",
+                        value: owed,
+                        oldValue: card?.owed ?? 0,
+                        infoText: nil
                     )
                 }
                 // 只有账单日 / 额度时，用一行文字描述，不涉及金额
@@ -61,17 +75,18 @@ struct BalanceSnapshotData: Identifiable {
                     parts.append("还款日 \(dueDay) 号")
                 }
                 return BalanceSnapshotRow(
+                    index: index,
                     label: name,
-                    newValueText: parts.isEmpty ? "无变化" : parts.joined(separator: " · "),
-                    oldValueText: nil,
-                    deltaText: nil
+                    value: nil,
+                    oldValue: nil,
+                    infoText: parts.isEmpty ? "没有可更新的信息" : parts.joined(separator: " · ")
                 )
             }
         }
         return BalanceSnapshotData(rows: rows, suggestions: visible)
     }
 
-    private static func money(_ value: Double) -> String {
+    static func money(_ value: Double) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 2
@@ -80,7 +95,7 @@ struct BalanceSnapshotData: Identifiable {
         return "¥" + text
     }
 
-    private static func delta(_ value: Double) -> String? {
+    static func delta(_ value: Double) -> String? {
         guard abs(value) >= 0.005 else { return "一致" }
         let sign = value > 0 ? "+" : "-"
         return "\(sign)\(money(abs(value)))"
@@ -93,10 +108,13 @@ struct BalanceSnapshotData: Identifiable {
 /// 识别错了会把基准写歪，之后每一笔余额都跟着错，代价比多问一句大得多。
 struct BalanceSnapshotBannerView: View {
     let data: BalanceSnapshotData
-    let onApply: () -> Void
+    /// 采用。回传用户最终确认的金额，key 是行对应的 suggestion 下标。
+    let onApply: ([Int: Double]) -> Void
     let onDismiss: () -> Void
 
     @State private var appeared = false
+    /// 每行的输入草稿，key 是行 id。初始化时填入识别值。
+    @State private var drafts: [UUID: String] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -117,31 +135,12 @@ struct BalanceSnapshotBannerView: View {
                 .buttonStyle(.plain)
             }
 
-            ForEach(data.rows.prefix(4)) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.label)
-                        .font(.caption)
-                        .foregroundColor(.textSecondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(row.newValueText)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundColor(.textPrimary)
-                        if let old = row.oldValueText {
-                            Text(old)
-                                .font(.caption2)
-                                .foregroundColor(.textSecondary)
-                        }
-                        if let delta = row.deltaText {
-                            Text(delta)
-                                .font(.caption2.weight(.medium))
-                                .foregroundColor(.textSecondary)
-                        }
-                    }
-                }
+            ForEach(data.rows) { row in
+                rowView(row)
             }
 
             HStack(spacing: 10) {
-                Button(action: onApply) {
+                Button(action: apply) {
                     Text(data.rows.count > 1 ? "全部采用" : "采用")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(.white)
@@ -174,6 +173,99 @@ struct BalanceSnapshotBannerView: View {
         .opacity(appeared ? 1 : 0)
         .onAppear {
             withAnimation(.easeOut(duration: 0.2)) { appeared = true }
+            for row in data.rows where row.value != nil {
+                drafts[row.id] = plainNumber(row.value ?? 0)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: BalanceSnapshotRow) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(row.label)
+                    .font(.caption)
+                    .foregroundColor(.textSecondary)
+                Spacer(minLength: 4)
+                if let old = row.oldValue {
+                    Text("原 " + BalanceSnapshotData.money(old))
+                        .font(.caption2)
+                        .foregroundColor(.textSecondary)
+                }
+            }
+
+            if row.value != nil, row.isEditable {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text("¥")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.textSecondary)
+                        // 直接就在卡片里改：识别错一两个数字，不用重来
+                        TextField("0.00", text: binding(for: row))
+                            .keyboardType(.decimalPad)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(.textPrimary)
+                            .frame(width: 110, alignment: .leading)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.appCardMutedBackground)
+                    .cornerRadius(7)
+
+                    if let old = row.oldValue, let current = currentValue(for: row) {
+                        Text(BalanceSnapshotData.delta(current - old) ?? "")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(deltaColor(current - old))
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                Text(row.infoText ?? "")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func binding(for row: BalanceSnapshotRow) -> Binding<String> {
+        Binding(
+            get: { drafts[row.id] ?? plainNumber(row.value ?? 0) },
+            set: { drafts[row.id] = $0 }
+        )
+    }
+
+    private func currentValue(for row: BalanceSnapshotRow) -> Double? {
+        guard let raw = drafts[row.id] else { return row.value }
+        let cleaned = raw
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "¥", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        guard !cleaned.isEmpty else { return nil }
+        return Double(cleaned)
+    }
+
+    private func deltaColor(_ value: Double) -> Color {
+        abs(value) < 0.005 ? Color.textSecondary : Color.brandPrimary500
+    }
+
+    private func apply() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
+        var edited: [Int: Double] = [:]
+        for row in data.rows where row.isEditable {
+            guard let value = currentValue(for: row), value >= 0 else { continue }
+            edited[row.index] = value
+        }
+        onApply(edited)
+    }
+
+    private func plainNumber(_ value: Double) -> String {
+        if abs(value.rounded() - value) < 0.005 {
+            return String(format: "%.0f", value)
+        }
+        return String(format: "%.2f", value)
     }
 }

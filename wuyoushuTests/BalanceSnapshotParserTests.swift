@@ -15,7 +15,8 @@ final class BalanceSnapshotParserTests: XCTestCase {
     private lazy var cards: [CreditCard] = [
         CreditCard(name: "招商储蓄卡", balance: 5000, last4: "1234", kind: .debit),
         CreditCard(name: "中信储蓄卡", balance: 800, last4: "5678", kind: .debit),
-        CreditCard(name: "招行信用卡", limit: 20000, owed: 100, last4: "9999", kind: .credit)
+        CreditCard(name: "招行信用卡", limit: 20000, owed: 100, last4: "9999", kind: .credit),
+        CreditCard(name: "借呗", limit: 30000, owed: 1000, kind: .jiebei)
     ]
 
     private func parse(_ text: String) -> [BalanceSnapshotSuggestion] {
@@ -61,6 +62,31 @@ final class BalanceSnapshotParserTests: XCTestCase {
         零钱通
         ¥5,000.00
         收益率 1.62%
+        """)
+
+        XCTAssertTrue(result.isEmpty)
+    }
+
+    /// Vision 会把钱包页上下相邻的「零钱 / 零钱通」并成一行。
+    /// 以前含「零钱通」就整行跳过，导致正确的那一半也被丢掉 —— 这是识别不出来的主因。
+    func test_wechat_merged_line_takes_change_only() {
+        let result = parse("""
+        钱包
+        零钱 ¥1,234.56 零钱通 ¥5,000.00
+        银行卡 2张
+        """)
+
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.first?.target, .asset(.wechat))
+        XCTAssertEqual(result.first?.balance ?? 0, 1234.56, accuracy: 0.001)
+    }
+
+    /// 微信页面里的「余额」不能被认成支付宝余额。
+    func test_wechat_page_never_maps_to_alipay() {
+        let result = parse("""
+        微信支付
+        银行卡
+        余额 800.00
         """)
 
         XCTAssertTrue(result.isEmpty)
@@ -200,5 +226,64 @@ final class BalanceSnapshotParserTests: XCTestCase {
 
         XCTAssertEqual(result.count, 1)
         XCTAssertEqual(result.first?.balance ?? 0, 1234.56, accuracy: 0.001)
+    }
+
+    // MARK: - OCR 合并成一行
+
+    /// 支付宝「我的」页里 余额 和 余额宝 常常挨在一起被并成一行。
+    func test_alipay_merged_line_takes_balance_only() {
+        let result = parse("""
+        支付宝
+        总资产 68,000.00
+        余额 1,234.56 余额宝 5,000.00
+        花呗 待还 200.00
+        """)
+
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.first?.target, .asset(.alipay))
+        XCTAssertEqual(result.first?.balance ?? 0, 1234.56, accuracy: 0.001)
+    }
+
+    /// 两张卡被并成一行时，各取各的金额，不能都拿最大的那个。
+    func test_card_list_merged_line_splits_by_last4() {
+        let result = parse("""
+        我的银行卡
+        招商银行 尾号1234 ¥5,000.00 中信银行 尾号5678 ¥800.00
+        """)
+
+        XCTAssertEqual(result.count, 2)
+        XCTAssertEqual(result[0].target, .card(cards[0].id))
+        XCTAssertEqual(result[0].balance ?? 0, 5000, accuracy: 0.001)
+        XCTAssertEqual(result[1].target, .card(cards[1].id))
+        XCTAssertEqual(result[1].balance ?? 0, 800, accuracy: 0.001)
+    }
+
+    // MARK: - 借呗
+
+    /// 借呗页：待还 + 可借额度 + 还款日。
+    func test_jiebei_page() {
+        let result = parse("""
+        借呗
+        当前可借额度
+        ¥29,000.00
+        待还
+        ¥1,234.56
+        还款日 每月8日
+        """)
+
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.first?.target, .card(cards[3].id))
+        XCTAssertEqual(result.first?.owed ?? 0, 1234.56, accuracy: 0.001)
+        XCTAssertEqual(result.first?.creditLimit ?? 0, 29000, accuracy: 0.001)
+        XCTAssertEqual(result.first?.dueDay, 8)
+    }
+
+    /// 还没建借呗账户时不认 —— 认出来也没地方写。
+    func test_jiebei_without_account_is_ignored() {
+        let result = BalanceSnapshotParser.parse(
+            lines: ["借呗", "待还", "¥1,234.56"],
+            cards: [cards[2]]
+        )
+        XCTAssertTrue(result.isEmpty)
     }
 }
