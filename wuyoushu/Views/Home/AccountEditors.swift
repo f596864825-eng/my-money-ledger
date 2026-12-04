@@ -171,15 +171,15 @@ struct CreditCardEditorView: View {
             RepaySource(id: "wechat", name: "微信"),
             RepaySource(id: "alipay", name: "支付宝")
         ]
-        for card in store.accounts.debitCards {
+        for debit in store.accounts.debitCards {
             let key = PaymentMethod(
                 platform: .bank,
                 tool: .debit,
-                last4: card.last4,
-                cardID: card.id
+                last4: debit.last4,
+                cardID: debit.id
             ).storageKey
-            let suffix = card.last4.map { "(\($0))" } ?? ""
-            list.append(RepaySource(id: key, name: card.name + suffix))
+            let suffix = debit.last4.map { "(\($0))" } ?? ""
+            list.append(RepaySource(id: key, name: debit.name + suffix))
         }
         return list
     }
