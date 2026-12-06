@@ -161,9 +161,14 @@ enum DiscountParser {
 
     // MARK: - 来源
 
+    /// 判断来源。
+    ///
+    /// 顺序很关键：微信支付详情页底下会写「支付方式 招商银行信用卡(4824)」，
+    /// 先查「银行」就会把微信的单认成银行卡。所以先认微信自己的特征词
+    /// （尤其是「财付通」——那张馄饨账单的截图里根本没出现「微信」两个字）。
     static func detectSource(lines: [String]) -> PurchaseDiscount.Source {
         let joined = lines.joined(separator: " ")
-        if joined.contains("微信") || joined.contains("零钱") { return .wechat }
+        if joined.contains("微信") || joined.contains("财付通") || joined.contains("零钱") { return .wechat }
         if joined.contains("支付宝") || joined.contains("花呗") || joined.contains("余额宝") { return .alipay }
         if joined.contains("信用卡") || joined.contains("储蓄卡") || joined.contains("银行") { return .bank }
         return .unknown

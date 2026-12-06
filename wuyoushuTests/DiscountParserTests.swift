@@ -98,6 +98,7 @@ final class DiscountParserTests: XCTestCase {
 
     func test_bank_layout() {
         let result = parse("""
+        招商银行
         交易详情
         消费金额 ¥128.00
         优惠金额 ¥8.00
@@ -112,6 +113,17 @@ final class DiscountParserTests: XCTestCase {
     }
 
     // MARK: - 边界
+
+    /// 认不出是哪家的时候给 .unknown，别乱猜——猜错只影响一个小图标，但没必要
+    func test_source_unknown_without_brand_words() {
+        let result = parse("""
+        某小店
+        -15.00
+        原价 ¥16.00
+        优惠 ¥1.00
+        """)
+        XCTAssertEqual(result?.source, .unknown)
+    }
 
     /// 只有优惠行 + 顶部那个大数字
     func test_discount_only_with_hero_amount() {

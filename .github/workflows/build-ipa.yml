@@ -3,6 +3,11 @@ name: Build Unsigned IPA
 on:
   workflow_dispatch:
 
+# 发版资产要写权限：artifact 服务 2026-12-06 挂过一次，
+# 5 次重试全超时，包都打好了却取不到。多挂一条 release 资产做备份通道。
+permissions:
+  contents: write
+
 jobs:
   build:
     # 用 Intel 版 macOS 15：arm64 机器容量紧张，排队十几分钟后
@@ -49,7 +54,27 @@ jobs:
           cd ../..
           ls -lh build/AssetLife-unsigned.ipa
 
+      # 两条下发通道，任何一条成功都能取到包。
+      # 2026-12-06 那次 artifact 服务连超 5 次，包打好了却取不到，白花一次编译。
+      - name: Publish IPA to release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/AssetLife.xcarchive/Products/Applications/AssetLife.app/Info.plist)
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" build/AssetLife.xcarchive/Products/Applications/AssetLife.app/Info.plist)
+          TAG="ipa-${VERSION}-${BUILD}-${GITHUB_RUN_NUMBER}"
+          echo "Publishing $TAG"
+          gh release create "$TAG" \
+            "build/AssetLife-unsigned.ipa#AssetLife-unsigned.ipa" \
+            --title "IPA $VERSION ($BUILD)" \
+            --notes "Unsigned build from ${GITHUB_SHA::7}" \
+            --repo "$GITHUB_REPOSITORY"
+          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/AssetLife-unsigned.ipa"
+
       - name: Upload IPA
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: AssetLife-unsigned-IPA

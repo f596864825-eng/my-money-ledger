@@ -153,11 +153,18 @@ final class DiscountStore: ObservableObject {
         return record
     }
 
-    /// 同一个 id 已存在就替换，否则插到最前面
+    /// 同一个 id 已存在就替换，否则插到最前面。
+    ///
+    /// 默认**保留**已有的退款标记：用户编辑一下账单，不该把「已经退过款」这件事顺手抹掉。
+    /// 真要撤销退款走 `clearRefunded`，那条路必须显式关掉保留，
+    /// 否则刚清空的标记会被这里又补回来（第一版就是这么写的，测试直接抓到）。
     func upsert(_ record: PurchaseDiscount) {
+        write(record, preservingRefund: true)
+    }
+
+    private func write(_ record: PurchaseDiscount, preservingRefund: Bool) {
         var updated = record
-        // 老记录的退款标记不能被一次编辑抹掉
-        if let existing = index[record.id] {
+        if preservingRefund, let existing = index[record.id] {
             updated.refundedAt = record.refundedAt ?? existing.refundedAt
         }
         if let position = records.firstIndex(where: { $0.id == updated.id }) {
@@ -189,7 +196,7 @@ final class DiscountStore: ObservableObject {
     func clearRefunded(for transactionID: UUID) {
         guard var record = index[transactionID], record.refundedAt != nil else { return }
         record.refundedAt = nil
-        upsert(record)
+        write(record, preservingRefund: false)
     }
 
     /// 账单日期被改了之后，把优惠的归属月份跟着挪过去。
