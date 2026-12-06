@@ -485,6 +485,12 @@ final class ShortcutStorage {
         var date: String? = nil  // ISO8601 formatted date string
         var candidates: [ParsedTransactionCandidatePayload]? = nil
         var eventID: String? = nil
+        /// 截图里认出来的优惠。可选，老版本写入的 payload 里没有这几个字段，
+        /// 解码时按 nil 处理，不会因为多了/少了字段而整个解不出来。
+        var discount: Double? = nil
+        var originalAmount: Double? = nil
+        var discountSource: String? = nil
+        var discountLabel: String? = nil
     }
 
     private struct ConsumedRecordEvent: Codable {

@@ -23,6 +23,11 @@ final class AppRouter: ObservableObject {
         var fundAccountKey: String? = nil
         var candidates: [ParsedTransactionCandidatePayload]? = nil
         var eventID: String? = nil
+        /// 截图识别到的优惠（有就预填进记账页，用户还能改）
+        var discount: Double? = nil
+        var originalAmount: Double? = nil
+        var discountSource: String? = nil
+        var discountLabel: String? = nil
     }
 
     struct WishToAssetParams {

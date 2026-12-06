@@ -8,6 +8,9 @@ struct FinanceOverviewView: View {
     @Environment(\.managedObjectContext) private var viewContext
     @EnvironmentObject private var router: AppRouter
     @StateObject private var vm = FinanceOverviewViewModel()
+    /// 「本月已省」读的是优惠旁挂表。挂一个 ObservedObject，
+    /// 记账/补填完回到首页，数字当场就变，不用杀进程。
+    @ObservedObject private var discountStore = DiscountStore.shared
     /// iOS 15 上同一个视图挂多个 .sheet 会互相抢占，统一收成一个路由。
     @State private var activeSheet: HomeSheet?
 
@@ -21,6 +24,7 @@ struct FinanceOverviewView: View {
         case paymentMethods
         case diagnostics
         case detail(NSManagedObjectID)
+        case savings
 
         var id: String {
             switch self {
@@ -33,6 +37,7 @@ struct FinanceOverviewView: View {
             case .paymentMethods: return "paymentMethods"
             case .diagnostics: return "diagnostics"
             case .detail(let objectID): return "detail-\(objectID.uriRepresentation().absoluteString)"
+            case .savings: return "savings"
             }
         }
     }
@@ -65,7 +70,11 @@ struct FinanceOverviewView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     heroCard
-                    quickRecordButton
+                    // 记账按钮和「本月已省」贴在一起，也顺带把顶层子视图数量压回 ViewBuilder 的 10 个上限
+                    VStack(spacing: 14) {
+                        quickRecordButton
+                        savingsStrip
+                    }
                     cashAndDebtRow
                     allowanceStrip
                     impulseCard
@@ -143,6 +152,11 @@ struct FinanceOverviewView: View {
             case .detail(let objectID):
                 NavigationView {
                     BillDetailView(transactionID: objectID)
+                }
+                .navigationViewStyle(.stack)
+            case .savings:
+                NavigationView {
+                    SavingsView()
                 }
                 .navigationViewStyle(.stack)
             }
@@ -464,6 +478,71 @@ struct FinanceOverviewView: View {
         )
     }
 
+    /// 「本月已省」。
+    ///
+    /// 做成一条细带而不是大卡片：首页已经有净资产大卡、今天还能花、最近记账、
+    /// 账户区，再加一张占半屏的卡会把「我到底有多少钱」挤下去。
+    /// 一条带子的高度换来一个每天都能看见的数字，值。
+    private var savingsStrip: some View {
+        let total = discountStore.totalSaved(inMonthOf: Date())
+        let count = discountStore.count(inMonthOf: Date())
+
+        return Button {
+            Haptics.selection()
+            activeSheet = .savings
+        } label: {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.brandPrimary500.opacity(0.14))
+                    .frame(width: 28, height: 28)
+                    .overlay(
+                        Image(systemName: "tag.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.brandPrimary600)
+                    )
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("本月已省")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.textTertiary)
+                    Text(DiscountFormat.money(total))
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundStyle(total > 0 ? Color.profitGreen : Color.textSecondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                if count > 0 {
+                    Text("\(count) 笔有优惠")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.textTertiary)
+                } else {
+                    Text("记账时填上优惠")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.textTertiary)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.textTertiary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.appCardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.borderSoft, lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
+    }
+
     private var allowanceStrip: some View {
         let data = forecast
 
@@ -747,6 +826,9 @@ struct FinanceOverviewView: View {
                 }
                 .font(.system(size: 11))
                 .foregroundStyle(Color.textTertiary)
+
+                // 有优惠的单子多一行「原价 ¥15.00 省 ¥0.30」，没有的不占高度
+                DiscountSubline(transactionID: item.id, fontSize: 10)
             }
 
             Spacer(minLength: 8)

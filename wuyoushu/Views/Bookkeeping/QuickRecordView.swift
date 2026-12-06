@@ -36,6 +36,14 @@ struct QuickRecordView: View {
     @State private var isShortcutImportedContext = false
     @State private var saveErrorMessage: String?
 
+    // MARK: - 优惠
+    /// 优惠金额草稿。默认收起，用户点「有优惠」才展开——
+    /// 大多数单子没有优惠，不能每笔记账都多一个框。
+    @State private var discountText = ""
+    @State private var showDiscount = false
+    @State private var discountSource: PurchaseDiscount.Source = .manual
+    @State private var discountLabel: String?
+
     /// iOS 15 同一个视图挂多个 .sheet 会互相抢占，统一收成一个路由。
     @State private var activeSheet: QuickRecordSheet?
 
@@ -153,6 +161,11 @@ struct QuickRecordView: View {
         return evaluated.isFinite ? evaluated : 0
     }
 
+    /// 给优惠那一行用的实付金额。0 就不给推导，免得显示一个「原价 ¥0.30」。
+    private var parsedPaidAmount: Double? {
+        computedTotal > 0 ? computedTotal : nil
+    }
+
     private var safeDatePickerWidth: CGFloat {
         sanitizedDimension(screenWidth - 28, fallback: 332, lower: 260, upper: 360)
     }
@@ -216,6 +229,14 @@ struct QuickRecordView: View {
                 quickActionRow
                     .padding(.horizontal, contentHorizontalPadding)
                     .padding(.bottom, 6)
+
+                // 优惠录入：只在点了「有优惠」之后出现，且只对支出有意义
+                if showDiscount && !isIncome && !isTransfer {
+                    DiscountEditorRow(discountText: $discountText, paidAmount: parsedPaidAmount)
+                        .padding(.horizontal, contentHorizontalPadding)
+                        .padding(.bottom, 6)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
 
                 // Calculator keyboard (系统键盘优先：备注聚焦时隐藏)
                 if !isNoteFocused {
@@ -550,6 +571,30 @@ struct QuickRecordView: View {
                     }
                 }
                 paymentChip
+                // 有优惠？大多数单没有，所以默认是一个收起的入口
+                if !isIncome && !isTransfer {
+                    Button(action: {
+                        isNoteFocused = false
+                        Haptics.selection()
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showDiscount.toggle()
+                        }
+                        if !showDiscount { discountText = "" }
+                    }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: showDiscount ? "tag.fill" : "tag")
+                                .font(.system(size: 11))
+                            Text(discountChipTitle)
+                                .font(.system(size: 12))
+                        }
+                        .foregroundColor(showDiscount ? Color.warmTeal : .secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(showDiscount ? Color.warmTeal.opacity(0.1) : Color(.tertiarySystemGroupedBackground))
+                        .cornerRadius(14)
+                    }
+                    .buttonStyle(.plain)
+                }
                 if let cat = selectedCategory, let catObj = BookkeepingCategory.find(key: cat) {
                     quickActionChip(icon: nil, title: catObj.localizedName) {
                         isNoteFocused = false
@@ -573,6 +618,14 @@ struct QuickRecordView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    /// 标签上写什么：填了就报省了多少，没填就是「有优惠」
+    private var discountChipTitle: String {
+        if let discount = DiscountFormat.parse(discountText) {
+            return "省 " + DiscountFormat.money(discount)
+        }
+        return showDiscount ? "填优惠" : "有优惠"
     }
 
     private var datePickerOverlay: some View {
@@ -1233,6 +1286,19 @@ struct QuickRecordView: View {
             return
         }
 
+        // 账写成功了才记优惠。顺序反过来的话，保存失败会在优惠表里留一条没有主的记录，
+        // 「本月已省」凭空多一笔，用户永远找不到它。
+        if !isIncome, category != "transfer", let discount = DiscountFormat.parse(discountText) {
+            DiscountStore.shared.attach(
+                transactionID: transaction.id,
+                originalAmount: (amount + discount).rounded(to: 2),
+                discountAmount: discount,
+                source: discountSource,
+                label: discountLabel,
+                occurredOn: date
+            )
+        }
+
         Haptics.success()
 
         // 记完就走人，提示留给首页：这里的任何弹窗用户都看不见。
@@ -1499,6 +1565,25 @@ struct QuickRecordView: View {
         return "\(isWeekend ? "weekend" : "weekday").\(period)"
     }
 
+    /// 截图链路的金额纠正：候选里挑中的有时是「原价」而不是「实付」。
+    ///
+    /// 认到优惠之后一律按「原价 − 优惠」算，账里不能多记 0.3 块。
+    private func correctAmountForDiscount(original: Double?, discount: Double?) {
+        guard let discount, discount > 0,
+              let original, original > discount else { return }
+        amountString = amountInputString(from: (original - discount).rounded(to: 2))
+    }
+
+    /// 把截图里认出来的优惠预填进来，并把那一行展开——
+    /// 用户看到「原价 / 省 / 实付」三个数字再点保存，这就是那一步确认。
+    private func applyPendingDiscount(discount: Double?, source: String?, label: String?) {
+        guard let discount, discount > 0 else { return }
+        discountText = DiscountFormat.plain(discount)
+        showDiscount = true
+        discountSource = source.flatMap { PurchaseDiscount.Source(rawValue: $0) } ?? .manual
+        discountLabel = label
+    }
+
     private func loadPendingParams() {
         #if DEBUG
         let debugSignature = "\(router.pendingRecordParams != nil)|\(ShortcutStorage.pendingAction?.rawValue ?? "nil")|\(ShortcutStorage.pendingRecordImagePath ?? "nil")"
@@ -1513,6 +1598,7 @@ struct QuickRecordView: View {
         // Priority 1: params already passed through router (iOS 16+ in-process or deep link)
         if let params = router.pendingRecordParams {
             importedShortcutEventID = params.eventID
+            applyPendingDiscount(discount: params.discount, source: params.discountSource, label: params.discountLabel)
             if let amount = params.amount {
                 amountString = amountInputString(from: amount)
             }
@@ -1538,6 +1624,8 @@ struct QuickRecordView: View {
                 if let first = candidates.first {
                     applyCandidatePayload(first, overwriteExisting: true, fallbackText: params.note)
                 }
+                // 候选里带的可能是原价，认到优惠时按「原价 − 优惠」钉回实付
+                correctAmountForDiscount(original: params.originalAmount, discount: params.discount)
                 setSheet(.candidates, active: candidates.count > 1)
 
                 let imagePath = params.imagePath ?? ShortcutStorage.pendingRecordImagePath
@@ -1576,6 +1664,11 @@ struct QuickRecordView: View {
 
         if let storageParams = ShortcutStorage.pendingRecordParams {
             importedShortcutEventID = storageParams.eventID
+            applyPendingDiscount(
+                discount: storageParams.discount,
+                source: storageParams.discountSource,
+                label: storageParams.discountLabel
+            )
             if let amount = storageParams.amount {
                 amountString = amountInputString(from: amount)
                 didLoad = true
@@ -1605,6 +1698,11 @@ struct QuickRecordView: View {
                 if let first = candidates.first {
                     applyCandidatePayload(first, overwriteExisting: true, fallbackText: storageParams.note)
                 }
+                // 同上：候选金额可能是原价
+                correctAmountForDiscount(
+                    original: storageParams.originalAmount,
+                    discount: storageParams.discount
+                )
                 setSheet(.candidates, active: candidates.count > 1)
                 didLoad = true
                 loadedCandidates = true
@@ -1686,6 +1784,25 @@ struct QuickRecordView: View {
                             ParsedTransactionCandidatePayload(transaction: parsed),
                             overwriteExisting: false,
                             fallbackText: ocrResult.fullText
+                        )
+                    }
+
+                    // 同一张图里再找优惠。认到了就预填并展开，
+                    // 顺手用「原价 − 优惠」把金额钉死，防止把原价记成实付。
+                    if parsed?.isIncome != true,
+                       let suggestion = DiscountParser.parse(
+                            lines: ocrResult.lines.map { $0.text },
+                            paidHint: parsed?.amount
+                       ) {
+                        if let parsedAmount = parsed?.amount {
+                            amountString = amountInputString(
+                                from: DiscountParser.resolvedPaid(parsedAmount: parsedAmount, suggestion: suggestion)
+                            )
+                        }
+                        applyPendingDiscount(
+                            discount: suggestion.discountAmount,
+                            source: suggestion.source.rawValue,
+                            label: suggestion.label
                         )
                     }
                 }

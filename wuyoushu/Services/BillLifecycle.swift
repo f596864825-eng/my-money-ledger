@@ -3,6 +3,7 @@ import CoreData
 
 /// 一条账单的完整快照。删除后用来「撤销」，不依赖 Core Data 的撤销栈。
 struct BillSnapshot {
+    let id: UUID
     let amount: Double
     let categoryKey: String
     let subcategoryKey: String?
@@ -13,8 +14,11 @@ struct BillSnapshot {
     let notInBudget: Bool
     let billSource: String?
     let merchantName: String?
+    /// 这一单的优惠。不带给一起删掉，5 秒后撤销回来账里就少了「省了多少」。
+    let discount: PurchaseDiscount?
 
     init(_ transaction: BookkeepingTransaction) {
+        id = transaction.id
         amount = transaction.normalizedAmount
         categoryKey = transaction.categoryKey
         subcategoryKey = transaction.subcategoryKey
@@ -25,12 +29,16 @@ struct BillSnapshot {
         notInBudget = transaction.notInBudget
         billSource = transaction.billSource
         merchantName = transaction.merchantName
+        discount = DiscountStore.shared.record(for: transaction.id)
     }
 
     @discardableResult
     func restore(in context: NSManagedObjectContext) -> BookkeepingTransaction {
-        BookkeepingTransaction(
+        // 沿用原来的 id：优惠记录是按交易 id 挂着的一张表，
+        // 撤销时换了 id，那条优惠就成了对不上号的孤儿。
+        let restored = BookkeepingTransaction(
             context: context,
+            id: id,
             amount: amount,
             categoryKey: categoryKey,
             subcategoryKey: subcategoryKey,
@@ -42,6 +50,10 @@ struct BillSnapshot {
             billSource: billSource,
             merchantName: merchantName
         )
+        if let discount {
+            DiscountStore.shared.upsert(discount)
+        }
+        return restored
     }
 }
 
@@ -60,6 +72,8 @@ enum BillDeleter {
             context.rollback()
             return nil
         }
+        // 落盘成功才清优惠。清早了、保存又失败，账回来了优惠却没了。
+        DiscountStore.shared.remove(for: snapshot.id)
         return snapshot
     }
 

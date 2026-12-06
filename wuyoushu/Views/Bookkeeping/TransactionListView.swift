@@ -191,6 +191,9 @@ struct TransactionListView: View {
                             .lineLimit(1)
                     }
                 }
+
+                // 有优惠的单子多一行「原价 ¥15.00 省 ¥0.30」，没有的不占高度
+                DiscountSubline(transactionID: transaction.id)
             }
 
             Spacer()

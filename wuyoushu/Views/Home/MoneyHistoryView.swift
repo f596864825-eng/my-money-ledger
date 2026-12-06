@@ -414,6 +414,9 @@ struct MoneyHistoryView: View {
                     }
                 }
                 .lineLimit(1)
+
+                // 有优惠的单子多一行「原价 ¥15.00 省 ¥0.30」，没有的不占高度
+                DiscountSubline(transactionID: tx.id)
             }
 
             Spacer(minLength: 8)

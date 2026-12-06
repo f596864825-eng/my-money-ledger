@@ -6,9 +6,17 @@ struct ScreenshotBannerView: View {
     let isIncome: Bool
     let onTap: () -> Void
     let onDismiss: () -> Void
+    /// 「原价 ¥15.00 · 省 ¥0.30」；没有优惠就是 nil，横幅跟原来一模一样
+    var discountHint: String? = nil
 
     @State private var offsetY: CGFloat = -100
     @State private var opacity: Double = 0
+
+    /// 带优惠的截图多留一会儿：这条点进去是要确认原价和实付的，
+    /// 5 秒够点，但不够看清三个数字再决定。
+    private var autoDismissDelay: TimeInterval {
+        discountHint == nil ? 5 : 12
+    }
 
     private var displayText: String {
         if isIncome {
@@ -43,6 +51,15 @@ struct ScreenshotBannerView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    if let hint = discountHint {
+                        HStack(spacing: 3) {
+                            Image(systemName: "tag.fill")
+                                .font(.system(size: 9))
+                            Text(hint)
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.brandPrimary600)
+                    }
                 }
 
                 Spacer()
@@ -66,8 +83,8 @@ struct ScreenshotBannerView: View {
                 offsetY = 0
                 opacity = 1
             }
-            // Auto-dismiss after 5 seconds
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            // Auto-dismiss
+            DispatchQueue.main.asyncAfter(deadline: .now() + autoDismissDelay) {
                 dismiss()
             }
         }

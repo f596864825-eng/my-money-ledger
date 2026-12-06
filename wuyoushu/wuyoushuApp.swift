@@ -439,6 +439,8 @@ struct AssetLifeApp: App {
         let image: UIImage
         let date: Date?
         let candidates: [ParsedTransactionCandidatePayload]
+        /// 截图里认出来的优惠。有的话点进记账页就是预填好的，用户确认一下即可。
+        var discount: DiscountSuggestion? = nil
     }
 
     var body: some Scene {
@@ -459,6 +461,11 @@ struct AssetLifeApp: App {
                         },
                         onDismiss: {
                             screenshotBanner = nil
+                        },
+                        discountHint: banner.discount.map { suggestion in
+                            "原价 " + DiscountFormat.money(suggestion.originalAmount)
+                                + " · 省 " + DiscountFormat.money(suggestion.discountAmount)
+                                + "，点一下确认"
                         }
                     )
                     .zIndex(999)
@@ -693,14 +700,23 @@ struct AssetLifeApp: App {
                   let amount = parsed.amount, amount > 0 else { return }
             let payloads = parsedCandidates.map(ParsedTransactionCandidatePayload.init(transaction:))
 
+            // 3) 同一张图里再找「原价 / 优惠 / 实付」。
+            //    微信详情页同时有「原价 15.00」和「-14.70」，交易解析器偶尔会挑中 15.00，
+            //    所以认到优惠之后把实付钉死，别让账记成原价。
+            let discount = parsed.isIncome
+                ? nil
+                : DiscountParser.parse(lines: lines, paidHint: amount)
+            let finalAmount = discount.map { DiscountParser.resolvedPaid(parsedAmount: amount, suggestion: $0) } ?? amount
+
             await MainActor.run {
                 screenshotBanner = ScreenshotBannerData(
-                    amount: amount,
+                    amount: finalAmount,
                     categoryKey: parsed.categoryKey,
                     isIncome: parsed.isIncome,
                     image: image,
                     date: parsed.date,
-                    candidates: payloads
+                    candidates: payloads,
+                    discount: discount
                 )
             }
         }
@@ -770,7 +786,11 @@ struct AssetLifeApp: App {
             note: nil,
             isIncome: banner.isIncome,
             date: banner.date.map { ISO8601DateFormatter().string(from: $0) },
-            candidates: banner.candidates.isEmpty ? nil : banner.candidates
+            candidates: banner.candidates.isEmpty ? nil : banner.candidates,
+            discount: banner.discount?.discountAmount,
+            originalAmount: banner.discount?.originalAmount,
+            discountSource: banner.discount?.source.rawValue,
+            discountLabel: banner.discount?.label
         )
         ShortcutStorage.pendingAction = .addRecord
         router.handlePendingShortcutAction()

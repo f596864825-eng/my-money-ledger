@@ -32,6 +32,19 @@ struct BillDetailView: View {
     @State private var isCommitting = false
     @State private var saveErrorMessage: String?
 
+    // MARK: - 优惠
+    /// 优惠金额的草稿。空串表示这单没有优惠。
+    @State private var discountText: String = ""
+    @State private var showDiscountEditor: Bool = false
+    @ObservedObject private var discountStore = DiscountStore.shared
+
+    /// 已经存在的那条优惠记录（没退款才算）
+    private var discountRecord: PurchaseDiscount? {
+        guard let transaction else { return nil }
+        guard let record = discountStore.record(for: transaction.id), !record.isRefunded else { return nil }
+        return record
+    }
+
     /// 体检页里填的月收入，用来把金额换算成「几天收入」
     @AppStorage(DiagnosticsDefaults.monthlyIncomeKey) private var monthlyIncome: Double = 0
 
@@ -71,9 +84,15 @@ struct BillDetailView: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 12)
 
+                        // 优惠只对支出有意义：收入单和转账单不显示这一块
+                        if !editIsIncome {
+                            discountCard
+                                .padding(.horizontal, 16)
+                                .padding(.top, 12)
+                        }
+
                         detailList
                             .padding(.top, 16)
-
                         actionButtons
                             .padding(.top, 24)
                             .padding(.bottom, 40)
@@ -470,6 +489,90 @@ struct BillDetailView: View {
         }
     }
 
+    // MARK: - 优惠卡
+
+    /// 只记「优惠」一个数，原价按「实付 + 优惠」算出来。
+    /// 这单以前没优惠记录的，也能在这里补上——补完当月「已省」立刻跟着变。
+    private var discountCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "tag.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary600)
+                Text("优惠")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textPrimary)
+
+                Spacer(minLength: 4)
+
+                if let record = discountRecord, !showDiscountEditor {
+                    Text("省 " + DiscountFormat.money(record.discountAmount))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.profitGreen)
+                }
+
+                Button {
+                    Haptics.selection()
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showDiscountEditor.toggle()
+                    }
+                } label: {
+                    Text(buttonTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.brandPrimary600)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.brandPrimary500.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if showDiscountEditor {
+                DiscountEditorRow(discountText: $discountText, paidAmount: validPaidAmount)
+
+                if discountRecord != nil {
+                    Button {
+                        Haptics.tap()
+                        discountText = ""
+                        if let transaction {
+                            discountStore.remove(for: transaction.id)
+                        }
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showDiscountEditor = false
+                        }
+                        ToastCenter.shared.show("已去掉这单的优惠")
+                    } label: {
+                        Text("这单其实没有优惠")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.lossRed)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else if let record = discountRecord {
+                DiscountTriplet(record: record)
+            } else {
+                Text("有优惠就点右边补上，账单里会显示原价和实付")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(variant: .default, radius: CardRadius.medium)
+    }
+
+    private var buttonTitle: String {
+        if showDiscountEditor { return "收起" }
+        return discountRecord == nil ? "填写" : "修改"
+    }
+
+    /// 金额框里那个数（实付）。解析不了就不给推导，免得显示一个假原价。
+    private var validPaidAmount: Double? {
+        guard let amount = parsedAmountForCost, amount > 0 else { return nil }
+        return amount
+    }
+
     // MARK: - Action Buttons
 
     private var actionButtons: some View {
@@ -539,6 +642,13 @@ struct BillDetailView: View {
             editNotInBudget = fetched.notInBudget
             editBillSource = fetched.billSource ?? ""
 
+            if let record = discountStore.record(for: fetched.id), !record.isRefunded {
+                discountText = DiscountFormat.plain(record.discountAmount)
+            } else {
+                discountText = ""
+            }
+            showDiscountEditor = false
+
             if editCategoryKey.isEmpty {
                 editCategoryKey = editableCategories.first?.key ?? ""
             }
@@ -576,11 +686,42 @@ struct BillDetailView: View {
         saveErrorMessage = PersistenceSaveCoordinator.save(viewContext)
         isCommitting = false
 
-        // 老问题：保存成功却停在原页，用户根本分不清有没有存上。
-        // 写库成功就直接关掉，并给一条轻提示；失败则留在页面弹错误。
         if saveErrorMessage == nil {
+            syncDiscount(for: transaction, paid: amount)
             ToastCenter.shared.saved("已保存")
             dismiss()
+        }
+    }
+
+    /// 把「优惠」这一栏的修改同步到旁挂表。
+    ///
+    /// 只在保存成功之后调：先写优惠、再保存账单失败的话，
+    /// 账里没这一单、优惠却挂上去了，页面上就会多出对不上号的「已省」。
+    private func syncDiscount(for transaction: BookkeepingTransaction, paid: Double) {
+        let existing = discountStore.record(for: transaction.id)
+
+        // 支出改成收入了：原来那笔优惠不再成立，直接去掉
+        if editIsIncome {
+            if existing != nil {
+                discountStore.remove(for: transaction.id)
+            }
+            return
+        }
+        // 退款单不记优惠：退款本来就是把钱退回来，再算「省了多少」就重复了
+        guard transaction.billSource?.hasPrefix("refund_of:") != true else { return }
+
+        if let discount = DiscountFormat.parse(discountText) {
+            discountStore.attach(
+                transactionID: transaction.id,
+                originalAmount: (paid + discount).rounded(to: 2),
+                discountAmount: discount,
+                source: existing?.source ?? .manual,
+                label: existing?.label,
+                occurredOn: editDate
+            )
+        } else if existing != nil {
+            // 只改了日期，把优惠的归属月份跟着挪过去
+            discountStore.updateOccurredOn(for: transaction.id, date: editDate)
         }
     }
 
@@ -589,6 +730,7 @@ struct BillDetailView: View {
         guard !isCommitting else { return }
 
         isCommitting = true
+        let deletedID = transaction.id
         viewContext.delete(transaction)
 
         if let error = PersistenceSaveCoordinator.save(viewContext) {
@@ -596,6 +738,8 @@ struct BillDetailView: View {
             isCommitting = false
             return
         }
+        // 账删了，挂在上面的优惠记录也得跟着走，否则「本月已省」会多算一笔
+        discountStore.remove(for: deletedID)
         self.transaction = nil
         ToastCenter.shared.show("已删除")
         dismiss()
@@ -627,6 +771,8 @@ struct BillDetailView: View {
             isCommitting = false
             return
         }
+        // 退款了，这单的优惠就不算「省下来的钱」了，扣回去
+        discountStore.markRefunded(for: transaction.id)
         ToastCenter.shared.show("已生成退款记录")
         dismiss()
     }
