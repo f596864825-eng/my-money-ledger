@@ -203,11 +203,11 @@ final class DiscountStore: ObservableObject {
     // MARK: - 汇总
 
     func records(inMonthOf date: Date, calendar: Calendar = .current) -> [PurchaseDiscount] {
-        DiscountSummary.records(records, inMonthOf: date, calendar: calendar)
+        DiscountSummary.records(self.records, inMonthOf: date, calendar: calendar)
     }
 
     func totalSaved(inMonthOf date: Date, calendar: Calendar = .current) -> Double {
-        DiscountSummary.total(records, inMonthOf: date, calendar: calendar)
+        DiscountSummary.total(self.records, inMonthOf: date, calendar: calendar)
     }
 
     func count(inMonthOf date: Date, calendar: Calendar = .current) -> Int {
@@ -216,7 +216,7 @@ final class DiscountStore: ObservableObject {
 
     /// 有优惠记录的月份（新的在前），给优惠页的月份切换用
     func months(calendar: Calendar = .current) -> [Date] {
-        DiscountSummary.months(in: records, calendar: calendar)
+        DiscountSummary.months(in: self.records, calendar: calendar)
     }
 
     // MARK: - 持久化
