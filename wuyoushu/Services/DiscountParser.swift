@@ -75,15 +75,16 @@ enum DiscountParser {
             if isIdentifierLine(line) { continue }
 
             if original == nil, containsAny(line, originalKeywords) {
-                original = amountNear(line: line, lines: normalized, index: index)
+                original = amountNear(line: line, lines: normalized, index: index, keywords: originalKeywords)
             }
 
             if discount == nil, containsAny(line, discountKeywords) {
-                // 「8.8折」这种比例折扣没有绝对金额。带 ¥ 的（「8折 已省¥5」）还是要认，
-                // 不带 ¥ 的一律跳过，否则会把 8.8 当成优惠了 8 块 8。
-                let isRatioOnly = line.contains("折") && !line.contains("¥")
+                // 仅跳过纯比例折扣（如「8.8折」且不含减/省/¥/负号实际金额），不误杀「品牌折扣 -3.00」
+                let hasRatioPattern = line.range(of: "[0-9]+(?:\\.[0-9]+)?\\s*折", options: .regularExpression) != nil
+                let hasAbsoluteCue = line.contains("¥") || line.contains("减") || line.contains("省") || line.contains("-")
+                let isRatioOnly = hasRatioPattern && !hasAbsoluteCue
                 if !isRatioOnly,
-                   let value = amountNear(line: line, lines: normalized, index: index),
+                   let value = amountNear(line: line, lines: normalized, index: index, keywords: discountKeywords),
                    value > 0 {
                     discount = value
                     discountLabel = makeLabel(line)
@@ -91,7 +92,7 @@ enum DiscountParser {
             }
 
             if paid == nil, containsAny(line, paidKeywords) {
-                paid = amountNear(line: line, lines: normalized, index: index)
+                paid = amountNear(line: line, lines: normalized, index: index, keywords: paidKeywords)
             }
         }
 
@@ -176,13 +177,59 @@ enum DiscountParser {
 
     // MARK: - 金额抽取
 
+    /// 从命中的关键词位置开始往后切片，只取该字段自己的金额。
+    /// 例如「原价 ¥15.00 优惠 ¥0.30」：取原价只看「¥15.00」，取优惠只看「¥0.30」。
+    /// 对于「满30立减5元」这类门槛优惠，优先取「立减/满减/减/省」后面的数字。
+    private static func slicedAfterKeyword(in line: String, keywords: [String]) -> String {
+        var bestRange: Range<String.Index>?
+        for kw in keywords {
+            if let range = line.range(of: kw) {
+                if bestRange == nil || range.lowerBound < bestRange!.lowerBound {
+                    bestRange = range
+                }
+            }
+        }
+        guard let start = bestRange?.upperBound else { return line }
+        var tail = String(line[start...])
+
+        // 截断到下一个其它字段的关键词之前
+        let allOtherKeywords = (originalKeywords + discountKeywords + paidKeywords)
+            .filter { !keywords.contains($0) }
+        var earliestCut: String.Index?
+        for kw in allOtherKeywords {
+            if let r = tail.range(of: kw) {
+                if earliestCut == nil || r.lowerBound < earliestCut! {
+                    earliestCut = r.lowerBound
+                }
+            }
+        }
+        if let cut = earliestCut {
+            tail = String(tail[..<cut])
+        }
+
+        // 「满30立减5元」/「满100减20」优先取减/省后面的那段
+        if let range = tail.range(of: "(?:立减|满减|减免|直降|立省|已省|减|省)\\s*¥?\\s*[0-9]", options: .regularExpression) {
+            let prefix = tail[range.lowerBound..<range.upperBound]
+            if let sub = prefix.range(of: "¥?\\s*[0-9]", options: .regularExpression) {
+                tail = String(tail[sub.lowerBound...])
+            }
+        }
+        return tail
+    }
+
     /// 行内取金额；本行没有就往下找 1~3 行（OCR 常把标签和数字折成两行）。
     /// 往下找的时候一旦碰到另一个关键词行就停手，免得把「优惠」的数字
     /// 当成「原价」的。
-    private static func amountNear(line: String, lines: [String], index: Int) -> Double? {
+    private static func amountNear(
+        line: String,
+        lines: [String],
+        index: Int,
+        keywords: [String]
+    ) -> Double? {
+        let segment = slicedAfterKeyword(in: line, keywords: keywords)
         // 带 ¥ 的那一串最可信：「8折 已省¥5」里 8 是折扣率，5 才是钱
-        if let tagged = amountsFollowingCurrency(in: line).first { return tagged }
-        if let same = amounts(in: line).first { return same }
+        if let tagged = amountsFollowingCurrency(in: segment).first { return tagged }
+        if let same = amounts(in: segment).first { return same }
 
         let lookahead = min(index + 3, lines.count - 1)
         guard lookahead > index else { return nil }

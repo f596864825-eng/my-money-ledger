@@ -128,18 +128,18 @@ struct MainTabView: View {
                 }
         }
         .tint(.warmTeal)
+        .onChange(of: router.showAddAssetSheet) { isShowing in
+            if isShowing {
+                if let params = router.pendingWishToAsset {
+                    assetFormMode = .addFromWish(name: params.name, category: params.category, purchasePrice: params.purchasePrice)
+                    router.pendingWishToAsset = nil
+                } else {
+                    assetFormMode = .add
+                }
+            }
+        }
         .sheet(isPresented: $router.showAddAssetSheet) {
             AssetFormView(mode: assetFormMode)
-                .onChange(of: router.showAddAssetSheet) { isShowing in
-                    if isShowing {
-                        if let params = router.pendingWishToAsset {
-                            assetFormMode = .addFromWish(name: params.name, category: params.category, purchasePrice: params.purchasePrice)
-                            router.pendingWishToAsset = nil
-                        } else {
-                            assetFormMode = .add
-                        }
-                    }
-                }
         }
     }
 }

@@ -154,6 +154,14 @@ struct QuickRecordView: View {
         return String(format: "%.2f", normalized)
     }
 
+    private var formattedExpressionPreview: String {
+        amountString
+            .replacingOccurrences(of: "+", with: " + ")
+            .replacingOccurrences(of: "−", with: " − ")
+            .replacingOccurrences(of: "×", with: " × ")
+            .replacingOccurrences(of: "÷", with: " ÷ ")
+    }
+
     private var computedTotal: Double {
         let evaluated = evaluate(amountString)
         guard evaluated.isFinite else { return 0 }
@@ -519,14 +527,29 @@ struct QuickRecordView: View {
                 .background(Color.appPillBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text("¥")
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .foregroundColor(.secondary)
-                Text(displayAmount)
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .foregroundColor(.primary)
-                    .monospacedDigit()
+            VStack(alignment: .trailing, spacing: 1) {
+                if amountString.contains(where: { "+−×÷".contains($0) }) {
+                    Text(formattedExpressionPreview)
+                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    if computedTotal < 0 {
+                        Text("-")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundColor(.primary)
+                    }
+                    Text("¥")
+                        .font(.system(size: 19, weight: .semibold, design: .rounded))
+                        .foregroundColor(.secondary)
+                    Text(String(format: "%.2f", abs(computedTotal)))
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .foregroundColor(computedTotal > 0 ? (isIncome ? Color.incomeGreen : (isTransfer ? .primary : Color.warmTeal)) : .primary)
+                        .monospacedDigit()
+                }
             }
         }
         .padding(.horizontal, 14)
@@ -1454,6 +1477,28 @@ struct QuickRecordView: View {
         parsedCandidates.filter { selectedCandidateIDs.contains($0.id) }
     }
 
+    /// 对候选账单按「金额（精确到分）+ 方向 + 日期（精确到天）」去重，
+    /// 避免单张账单详情页因 OCR 噪声被误拆成多条后频繁弹出多选框打断用户。
+    private func deduplicatedCandidates(
+        from payloads: [ParsedTransactionCandidatePayload]
+    ) -> [ParsedTransactionCandidatePayload] {
+        var result: [ParsedTransactionCandidatePayload] = []
+        var seen: Set<String> = []
+        let calendar = Calendar.current
+        for item in payloads {
+            let amountKey = item.amount.map { String(format: "%.2f", $0) } ?? "nil"
+            let dayKey = item.date.map {
+                let c = calendar.dateComponents([.year, .month, .day], from: $0)
+                return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+            } ?? "nil"
+            let key = "\(amountKey)|\(item.isIncome.map(String.init) ?? "nil")|\(dayKey)"
+            if seen.insert(key).inserted {
+                result.append(item)
+            }
+        }
+        return result
+    }
+
     private func handleParsedTransactions(
         _ parsedTransactions: [ParsedTransaction],
         fallbackText: String,
@@ -1461,7 +1506,8 @@ struct QuickRecordView: View {
     ) {
         guard !parsedTransactions.isEmpty else { return }
 
-        let payloads = parsedTransactions.map(ParsedTransactionCandidatePayload.init(transaction:))
+        let rawPayloads = parsedTransactions.map(ParsedTransactionCandidatePayload.init(transaction:))
+        let payloads = deduplicatedCandidates(from: rawPayloads)
         parsedCandidates = payloads
         selectedCandidateIDs = Set(payloads.prefix(1).map(\.id))
 
@@ -1469,6 +1515,7 @@ struct QuickRecordView: View {
             applyCandidatePayload(first, overwriteExisting: overwriteExisting, fallbackText: fallbackText)
         }
 
+        // 只有去重后确实存在 2 笔及以上不同账单时，才弹出多选框让用户挑选/批量入账
         setSheet(.candidates, active: payloads.count > 1)
     }
 
@@ -1653,7 +1700,8 @@ struct QuickRecordView: View {
             if let fundKey = params.fundAccountKey {
                 selectedFundAccount = fundKey
             }
-            if let candidates = params.candidates, !candidates.isEmpty {
+            if let rawCandidates = params.candidates, !rawCandidates.isEmpty {
+                let candidates = deduplicatedCandidates(from: rawCandidates)
                 parsedCandidates = candidates
                 selectedCandidateIDs = Set(candidates.prefix(1).map(\.id))
                 if let first = candidates.first {

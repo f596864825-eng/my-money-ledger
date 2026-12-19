@@ -21,6 +21,7 @@ struct RecentTransactionItem: Identifiable {
 
 /// 首页财务总览的数据源：把「账户余额/信用卡欠款」与「收支流水」合并，
 /// 一屏给出净资产、可用现金、账户清单、本月/累计结余。
+@MainActor
 final class FinanceOverviewViewModel: ObservableObject {
     @Published var netWorth: Double = 0
     @Published var spendableCash: Double = 0

@@ -57,7 +57,8 @@ final class BookkeepingViewModel: ObservableObject {
         do {
             let transactions = try context.fetch(request)
             monthlyIncome = transactions.filter(\.contributesToIncome).reduce(0) { $0 + $1.normalizedAmount }
-            monthlyExpense = transactions.filter { $0.contributesToExpense && !$0.notInBudget }.reduce(0) { $0 + $1.normalizedAmount }
+            // 与首页口径保持一致：全部实际支出计入 monthlyExpense
+            monthlyExpense = transactions.filter(\.contributesToExpense).reduce(0) { $0 + $1.normalizedAmount }
             transactionCount = transactions.count
 
             // Category breakdown (expenses only, excluding notInBudget)
@@ -89,26 +90,33 @@ final class BookkeepingViewModel: ObservableObject {
 
     private func loadMonthlyTrend(from context: NSManagedObjectContext) {
         let calendar = Calendar.current
-        var trend: [(month: Date, income: Double, expense: Double)] = []
+        let monthStarts: [Date] = (0..<6).reversed().compactMap { offset in
+            calendar.date(byAdding: .month, value: -offset, to: selectedMonth)?.startOfMonth
+        }
+        guard let earliest = monthStarts.first,
+              let latest = monthStarts.last?.endOfMonth else {
+            monthlyTrend = []
+            return
+        }
 
-        for offset in (0..<6).reversed() {
-            guard let month = calendar.date(byAdding: .month, value: -offset, to: Date()) else { continue }
-            let start = month.startOfMonth
-            let end = month.endOfMonth
+        let request: NSFetchRequest<BookkeepingTransaction> = BookkeepingTransaction.fetchRequest()
+        request.predicate = NSPredicate(format: "date >= %@ AND date <= %@", earliest as NSDate, latest as NSDate)
+        let allTx = (try? context.fetch(request)) ?? []
 
-            let request: NSFetchRequest<BookkeepingTransaction> = BookkeepingTransaction.fetchRequest()
-            request.predicate = NSPredicate(format: "date >= %@ AND date <= %@", start as NSDate, end as NSDate)
-
-            do {
-                let transactions = try context.fetch(request)
-                let income = transactions.filter(\.contributesToIncome).reduce(0) { $0 + $1.normalizedAmount }
-                let expense = transactions.filter { $0.contributesToExpense && !$0.notInBudget }.reduce(0) { $0 + $1.normalizedAmount }
-                trend.append((start, income, expense))
-            } catch {
-                trend.append((start, 0, 0))
+        var incomeByMonth: [Date: Double] = [:]
+        var expenseByMonth: [Date: Double] = [:]
+        for tx in allTx {
+            let bucket = tx.date.startOfMonth
+            if tx.contributesToIncome {
+                incomeByMonth[bucket, default: 0] += tx.normalizedAmount
+            } else if tx.contributesToExpense {
+                expenseByMonth[bucket, default: 0] += tx.normalizedAmount
             }
         }
-        monthlyTrend = trend
+
+        monthlyTrend = monthStarts.map { start in
+            (start, incomeByMonth[start] ?? 0, expenseByMonth[start] ?? 0)
+        }
     }
 
     // MARK: - Load Budget

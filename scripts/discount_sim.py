@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DiscountParser 的 Python 复刻：Swift 在本地编译不了，先用同逻辑跑真实版式。"""
+"""DiscountParser 的 Python 复刻：不依赖 Xcode，直接用真实账单版式做回归断言。"""
 import re
 
 ORIGINAL_KEYWORDS = ["原价", "原金額", "原金额", "商品金额", "订单金额", "消费金额"]

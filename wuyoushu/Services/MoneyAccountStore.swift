@@ -438,6 +438,7 @@ final class MoneyAccountStore: ObservableObject {
 
     func resetAll() {
         accounts = .default
+        BalanceCalibrationStore.shared.removeAll()
         persist()
     }
 

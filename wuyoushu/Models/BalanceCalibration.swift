@@ -103,6 +103,11 @@ final class BalanceCalibrationStore {
         records.first
     }
 
+    func removeAll() {
+        records.removeAll()
+        persist()
+    }
+
     private func persist() {
         guard let data = try? JSONEncoder().encode(records) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)

@@ -126,7 +126,7 @@ final class ServiceTests: XCTestCase {
 
     @available(iOS 16.0, *)
     func test_recordFromScreenshotIntent_withLocalSampleImage_setsPendingRecordParams() async throws {
-        let sampleImagePath = "/Users/mantou/Downloads/IMG_5794.PNG"
+        let sampleImagePath = "/Users/shared/Downloads/IMG_5794.PNG"
         guard FileManager.default.fileExists(atPath: sampleImagePath) else {
             throw XCTSkip("Local sample image not found at \(sampleImagePath)")
         }

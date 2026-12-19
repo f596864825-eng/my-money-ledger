@@ -37,6 +37,6 @@ Apple [VNImageRequestHandler](https://developer.apple.com/documentation/vision/v
 - 新增长标签、显式备注优先、紧连日期时间、默认账户与用户本地规则优先级回归。
 - 新增八种 UIImage 方向映射检查。
 - 新增程序生成的无个人信息账单图片，实际经过 Vision 识别、解析、候选 payload 往返；验证正向及旋转图片的金额、收支、来源、商户、备注、账户和日期时间。这不是预制 OCR 文本测试。
-- 原 `/Users/mantou/Downloads/IMG_5794.PNG` 开发机样图测试仍可因文件缺失 skip；新增 Vision 测试不依赖它。
+- 原 `/Users/shared/Downloads/IMG_5794.PNG` 本地样图测试仍可因文件缺失 skip；新增 Vision 测试不依赖它。
 
 该合成样图验证覆盖特定排版，不代表所有银行、支付应用版本、低清晰度或长截图的准确率，也不替代真机相册导入和最终表单交互验收。识别结果应由用户检查后保存。

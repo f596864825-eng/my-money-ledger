@@ -35,10 +35,7 @@ final class MockAIAnalysisService: AIAnalysisServiceProtocol {
     }
 
     func suggestCategory(itemName: String) async throws -> String {
-        // Simulate network delay
-        try await Task.sleep(nanoseconds: 500_000_000)
-
-        // Simple keyword-based category suggestion
+        // 本地关键词秒回，去掉人为的 0.5 秒模拟网络延迟
         let keywords: [String: String] = [
             "iPhone": "电子产品",
             "iPad": "电子产品",

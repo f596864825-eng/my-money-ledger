@@ -45,6 +45,8 @@ struct FinanceOverviewView: View {
     /// 储蓄卡 / 信用卡两块的展开状态。存在本机，下次进来还是上次的样子。
     @AppStorage("home.debitCardsExpanded") private var debitExpanded = false
     @AppStorage("home.creditCardsExpanded") private var creditExpanded = false
+    /// 隐私模式：隐藏首页所有金额数字
+    @AppStorage("home.hideAmounts") private var hideAmounts = false
 
     /// 刚滑掉的账单，用来弹「撤销」。
     private struct DeletedBill: Identifiable {
@@ -70,9 +72,10 @@ struct FinanceOverviewView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     heroCard
-                    // 记账按钮和「本月已省」贴在一起，也顺带把顶层子视图数量压回 ViewBuilder 的 10 个上限
-                    VStack(spacing: 14) {
+                    // 记账按钮 + 快捷胶囊 + 「本月已省」贴在一起，顺带把顶层子视图数量压回 ViewBuilder 的 10 个上限
+                    VStack(spacing: 12) {
                         quickRecordButton
+                        quickActionPillsRow
                         savingsStrip
                     }
                     cashAndDebtRow
@@ -187,6 +190,11 @@ struct FinanceOverviewView: View {
             Spacer()
 
             HStack(spacing: 8) {
+                headerIconButton(hideAmounts ? "eye.slash" : "eye") {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        hideAmounts.toggle()
+                    }
+                }
                 headerIconButton("externaldrive") { activeSheet = .backup }
                 headerIconButton("gearshape") {
                     // 齿轮 = 设置，跳到「我的」页的设置入口
@@ -300,6 +308,49 @@ struct FinanceOverviewView: View {
             )
         }
         .buttonStyle(PressableButtonStyle(scale: 0.97))
+    }
+
+    // MARK: - 快捷入口胶囊（截图识别 / 账单明细 / 还信用卡 / 本月已省）
+    private var quickActionPillsRow: some View {
+        HStack(spacing: 8) {
+            quickPill(icon: "camera.viewfinder", title: "截图识别", tint: Color.brandPrimary600) {
+                router.trigger(.quickRecord)
+            }
+            quickPill(icon: "list.bullet.rectangle", title: "历史明细", tint: Color.warmBlue) {
+                activeSheet = .history
+            }
+            quickPill(icon: "creditcard", title: "还信用卡", tint: Color.expenseRed) {
+                if let card = vm.accounts.liabilityCards.first {
+                    activeSheet = .repay(card)
+                } else {
+                    activeSheet = .card(nil, .credit)
+                }
+            }
+            quickPill(icon: "tag.fill", title: "本月已省", tint: Color.profitGreen) {
+                activeSheet = .savings
+            }
+        }
+    }
+
+    private func quickPill(icon: String, title: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.textPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .dsCard(radius: DS.Radius.group)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.96))
     }
 
     // MARK: - Cash & Debt Row
@@ -505,7 +556,7 @@ struct FinanceOverviewView: View {
                     Text("本月已省")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.textTertiary)
-                    Text(DiscountFormat.money(total))
+                    Text(hideAmounts ? "¥****" : DiscountFormat.money(total))
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .foregroundStyle(total > 0 ? Color.profitGreen : Color.textSecondary)
                         .monospacedDigit()
@@ -758,12 +809,17 @@ struct FinanceOverviewView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private static let wholeMoneyFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return formatter
+    }()
+
     private func shortMoney(_ value: Double) -> String {
+        if hideAmounts { return "¥****" }
         if abs(value - value.rounded()) < 0.01 {
-            let formatter = NumberFormatter()
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 0
-            let number = formatter.string(from: NSNumber(value: value)) ?? "\(Int(value))"
+            let number = Self.wholeMoneyFormatter.string(from: NSNumber(value: value)) ?? "\(Int(value))"
             return "¥" + number
         }
         return String(format: "¥%.2f", value)
@@ -840,7 +896,7 @@ struct FinanceOverviewView: View {
 
             Spacer(minLength: 8)
 
-            Text(item.amountText)
+            Text(hideAmounts ? "¥****" : item.amountText)
                 .font(.dsAmount(15, weight: .semibold))
                 .foregroundStyle(
                     item.isTransfer
@@ -1415,8 +1471,20 @@ struct FinanceOverviewView: View {
         .padding(.horizontal, 2)
     }
 
+    private static let decimalMoneyFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter
+    }()
+
     private func formatMoney(_ value: Double) -> String {
-        String(format: "¥%.2f", value)
+        if hideAmounts { return "¥****" }
+        let normalized = value == 0 ? 0 : value
+        let formatted = Self.decimalMoneyFormatter.string(from: NSNumber(value: abs(normalized)))
+            ?? String(format: "%.2f", abs(normalized))
+        return normalized < 0 ? "-¥\(formatted)" : "¥\(formatted)"
     }
 }
 
