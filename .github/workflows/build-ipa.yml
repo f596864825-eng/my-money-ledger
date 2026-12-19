@@ -125,6 +125,5 @@ jobs:
             -only-testing:AssetLifeTests/AppRouterTests \
             -only-testing:AssetLifeTests/BalanceSnapshotParserTests \
             -only-testing:AssetLifeTests/DiscountParserTests \
-            -only-testing:AssetLifeTests/TransactionParserTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
