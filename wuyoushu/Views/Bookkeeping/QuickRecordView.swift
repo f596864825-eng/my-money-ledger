@@ -1485,13 +1485,15 @@ struct QuickRecordView: View {
         var result: [ParsedTransactionCandidatePayload] = []
         var seen: Set<String> = []
         let calendar = Calendar.current
+        let formatter = ISO8601DateFormatter()
         for item in payloads {
             let amountKey = item.amount.map { String(format: "%.2f", $0) } ?? "nil"
-            let dayKey = item.date.map {
+            let rawDate = item.dateISO8601 ?? item.transactionTimeISO8601
+            let dayKey = rawDate.flatMap { formatter.date(from: $0) }.map {
                 let c = calendar.dateComponents([.year, .month, .day], from: $0)
                 return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
             } ?? "nil"
-            let key = "\(amountKey)|\(item.isIncome.map(String.init) ?? "nil")|\(dayKey)"
+            let key = "\(amountKey)|\(item.isIncome ? "1" : "0")|\(dayKey)"
             if seen.insert(key).inserted {
                 result.append(item)
             }
