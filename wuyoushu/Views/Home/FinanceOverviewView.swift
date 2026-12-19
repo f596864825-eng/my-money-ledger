@@ -316,7 +316,7 @@ struct FinanceOverviewView: View {
             quickPill(icon: "camera.viewfinder", title: "截图识别", tint: Color.brandPrimary600) {
                 router.trigger(.quickRecord)
             }
-            quickPill(icon: "list.bullet.rectangle", title: "历史明细", tint: Color.warmBlue) {
+            quickPill(icon: "list.bullet.rectangle", title: "历史明细", tint: Color.neutralBlue) {
                 activeSheet = .history
             }
             quickPill(icon: "creditcard", title: "还信用卡", tint: Color.expenseRed) {
