@@ -131,4 +131,20 @@ final class VoiceBillParserTests: XCTestCase {
         XCTAssertEqual(draft.amount ?? 0, 350, accuracy: 0.001)
         XCTAssertEqual(draft.categoryKey, "shopping")
     }
+
+    func test_arabic_decimal_amount_preserves_decimal_point() {
+        let draft = VoiceBillParser.parse("午饭花了12.5元", now: fixedNow)
+        XCTAssertEqual(draft.amount ?? 0, 12.5, accuracy: 0.001)
+
+        let coffee = VoiceBillParser.parse("买咖啡19.90元。", now: fixedNow)
+        XCTAssertEqual(coffee.amount ?? 0, 19.9, accuracy: 0.001)
+    }
+
+    func test_jiao_and_mao_units_divide_by_ten() {
+        let mao = VoiceBillParser.parse("买塑料袋5毛", now: fixedNow)
+        XCTAssertEqual(mao.amount ?? 0, 0.5, accuracy: 0.001)
+
+        let chineseMao = VoiceBillParser.parse("买袋子五毛", now: fixedNow)
+        XCTAssertEqual(chineseMao.amount ?? 0, 0.5, accuracy: 0.001)
+    }
 }

@@ -86,20 +86,38 @@ final class ProductionOCRService: OCRServiceProtocol {
         return result.fullText
     }
 
+    private final class ContinuationGuard {
+        private let lock = NSLock()
+        private var resumed = false
+
+        func claim() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if resumed { return false }
+            resumed = true
+            return true
+        }
+    }
+
     func recognizeTextWithDetails(from image: UIImage) async throws -> OCRResult {
         guard let cgImage = image.cgImage else {
             throw OCRError.invalidImage
         }
 
         return try await withCheckedThrowingContinuation { continuation in
+            let resumeGuard = ContinuationGuard()
             let request = VNRecognizeTextRequest { request, error in
                 if error != nil {
-                    continuation.resume(throwing: OCRError.recognitionFailed)
+                    if resumeGuard.claim() {
+                        continuation.resume(throwing: OCRError.recognitionFailed)
+                    }
                     return
                 }
 
                 guard let observations = request.results as? [VNRecognizedTextObservation] else {
-                    continuation.resume(throwing: OCRError.recognitionFailed)
+                    if resumeGuard.claim() {
+                        continuation.resume(throwing: OCRError.recognitionFailed)
+                    }
                     return
                 }
 
@@ -113,7 +131,9 @@ final class ProductionOCRService: OCRServiceProtocol {
                 }
 
                 if ocrObservations.isEmpty {
-                    continuation.resume(throwing: OCRError.recognitionFailed)
+                    if resumeGuard.claim() {
+                        continuation.resume(throwing: OCRError.recognitionFailed)
+                    }
                     return
                 }
 
@@ -126,7 +146,7 @@ final class ProductionOCRService: OCRServiceProtocol {
                     let lastMidY = currentLine.last!.boundingBox.midY
                     let avgHeight = (currentLine.reduce(0.0) { $0 + $1.boundingBox.height } / CGFloat(currentLine.count))
                     let lineThreshold = max(0.012, min(0.03, avgHeight * 0.8))
-                    // Dynamic Y threshold similar to AChai's line setup; more robust for long screenshots.
+                    // Dynamic Y threshold for robust line clustering on long screenshots.
                     if abs(obs.boundingBox.midY - lastMidY) < lineThreshold {
                         currentLine.append(obs)
                     } else {
@@ -145,7 +165,9 @@ final class ProductionOCRService: OCRServiceProtocol {
                 lines.append(OCRTextLine(text: lineText, observations: sortedLine, yMidpoint: avgY))
 
                 let fullText = lines.map { $0.text }.joined(separator: "\n")
-                continuation.resume(returning: OCRResult(fullText: fullText, observations: ocrObservations, lines: lines))
+                if resumeGuard.claim() {
+                    continuation.resume(returning: OCRResult(fullText: fullText, observations: ocrObservations, lines: lines))
+                }
             }
 
             request.recognitionLevel = .accurate
@@ -161,7 +183,9 @@ final class ProductionOCRService: OCRServiceProtocol {
                 do {
                     try handler.perform([request])
                 } catch {
-                    continuation.resume(throwing: OCRError.recognitionFailed)
+                    if resumeGuard.claim() {
+                        continuation.resume(throwing: OCRError.recognitionFailed)
+                    }
                 }
             }
         }

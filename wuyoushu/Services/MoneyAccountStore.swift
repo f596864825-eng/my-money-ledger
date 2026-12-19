@@ -175,14 +175,22 @@ final class MoneyAccountStore: ObservableObject {
             updated.balance = 0
         }
 
+        if updated.billDay == nil {
+            updated.billDay = old.billDay
+        }
+        if updated.note == nil {
+            updated.note = old.note
+        }
+
         accounts.creditCards[idx] = updated
         persist()
     }
 
     func removeCreditCard(id: UUID) {
         accounts.creditCards.removeAll { $0.id == id }
-        accounts.repayments.removeAll { $0.cardID == id }
+        // 保留历史 repayments，确保出款来源账户（储蓄卡/微信/支付宝）在重算时不会凭空回滚余额
         persist()
+        reconcileFromMainContext()
     }
 
     /// 还款：欠款减少，同时从指定账户扣钱。
@@ -339,7 +347,11 @@ final class MoneyAccountStore: ObservableObject {
                     date: record.previousAnchorDate ?? record.date
                 )
             } else {
-                accounts.assetAnchors[kind] = nil
+                accounts.assetAnchors[kind] = BalanceAnchor(
+                    amount: record.oldValue,
+                    date: record.date
+                )
+                accounts.assetBalances[kind] = record.oldValue
             }
 
         case .card(let id):
@@ -351,13 +363,23 @@ final class MoneyAccountStore: ObservableObject {
                         date: record.previousAnchorDate ?? record.date
                     )
                 } else {
-                    accounts.creditCards[index].balanceAnchor = nil
+                    accounts.creditCards[index].balanceAnchor = BalanceAnchor(
+                        amount: record.oldValue,
+                        date: record.date
+                    )
+                    accounts.creditCards[index].balance = record.oldValue
                 }
             } else if let amount = record.previousAnchorAmount {
                 accounts.creditCards[index].owedAnchor = BalanceAnchor(
                     amount: amount,
                     date: record.previousAnchorDate ?? record.date
                 )
+            } else {
+                accounts.creditCards[index].owedAnchor = BalanceAnchor(
+                    amount: record.oldValue,
+                    date: record.date
+                )
+                accounts.creditCards[index].owed = record.oldValue
             }
         }
 

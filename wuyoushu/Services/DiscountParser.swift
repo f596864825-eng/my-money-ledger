@@ -236,8 +236,17 @@ enum DiscountParser {
                 next = nsLine.substring(with: NSRange(location: nextLocation, length: 1)).first
             }
 
-            // 日期的时间的部分、百分比、长编号、括号里的卡尾号，都不是钱
-            if let previous, ":：/".contains(previous) { continue }
+            // 日期的时间部分（如 12:30）、百分比、长编号、括号里的卡尾号，都不是钱。
+            // 注意：「原价:15.00」「优惠：0.30」的冒号前不是数字，不能跳过。
+            if let previous {
+                if previous == "/" { continue }
+                if ":：".contains(previous) {
+                    let prevPrev: Character? = range.location >= 2
+                        ? nsLine.substring(with: NSRange(location: range.location - 2, length: 1)).first
+                        : nil
+                    if let prevPrev, prevPrev.isNumber { continue }
+                }
+            }
             if let next, ":%／/".contains(next) { continue }
             if let previous, "年月日时分秒".contains(previous) { continue }
             if let next, "年月日时分秒".contains(next) { continue }
@@ -262,6 +271,7 @@ enum DiscountParser {
             let hasMinus = trimmed.hasPrefix("-") || trimmed.hasPrefix("−") || trimmed.hasPrefix("－")
             let body = hasMinus ? String(trimmed.dropFirst()) : trimmed
             let cleaned = body.replacingOccurrences(of: "¥", with: "")
+                .replacingOccurrences(of: ",", with: "")
                 .replacingOccurrences(of: " ", with: "")
             guard hasMinus else { continue }
             guard cleaned.contains("."), let value = Double(cleaned), value > 0 else { continue }

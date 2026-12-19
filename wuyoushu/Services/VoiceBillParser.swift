@@ -37,10 +37,20 @@ enum VoiceBillParser {
 
     // MARK: - 文本清洗
 
+    private static let nonDecimalDotRegex = try? NSRegularExpression(pattern: "(?<!\\d)\\.|\\.(?!\\d)")
+
     private static func clean(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let punctuation = CharacterSet(charactersIn: "。，、！？!?；;：:,.·…~～\"'“”‘’()（）[]【】")
-        return trimmed.components(separatedBy: punctuation).joined()
+        // 保留数字间的小数点（如 12.5 / 19.90），仅移除句末或孤立的英文句点
+        let dotNormalized: String
+        if let regex = nonDecimalDotRegex {
+            let range = NSRange(location: 0, length: (trimmed as NSString).length)
+            dotNormalized = regex.stringByReplacingMatches(in: trimmed, range: range, withTemplate: "")
+        } else {
+            dotNormalized = trimmed
+        }
+        let punctuation = CharacterSet(charactersIn: "。，、！？!?；;：:,·…~～\"'“”‘’()（）[]【】")
+        return dotNormalized.components(separatedBy: punctuation).joined()
     }
 
     private static let fillerPrefixes = [
@@ -138,9 +148,13 @@ enum VoiceBillParser {
 
             if let charAfter, currencyUnitChars.contains(charAfter) {
                 score += 4
-                // 35块5 → 35.5
-                if let decimalChar = character(in: ns, at: range.location + range.length + 1),
-                   let decimal = decimalChar.wholeNumberValue, decimal >= 0, decimal <= 9 {
+                if charAfter == "毛" || charAfter == "角" {
+                    // 5毛 / 5角 → 0.5
+                    value /= 10
+                    range = NSRange(location: range.location, length: range.length + 1)
+                } else if let decimalChar = character(in: ns, at: range.location + range.length + 1),
+                          let decimal = decimalChar.wholeNumberValue, decimal >= 0, decimal <= 9 {
+                    // 35块5 → 35.5
                     value += Double(decimal) / 10
                     range = NSRange(location: range.location, length: range.length + 2)
                 }
@@ -189,16 +203,19 @@ enum VoiceBillParser {
             // 但句尾的两位数（「午饭三十五」）仍然当作金额。
             guard hasUnitAfter || hasVerbBefore || (isAtEnd && raw.count >= 2) else { continue }
 
-            if hasUnitAfter { score += 4 }
-            if hasVerbBefore { score += 1 }
-
-            // 三十五块五 → 35.5
-            if hasUnitAfter,
-               let decimalChar = character(in: ns, at: range.location + range.length + 1),
-               let decimal = chineseDigitValue(decimalChar) {
-                value += Double(decimal) / 10
-                range = NSRange(location: range.location, length: range.length + 2)
+            if hasUnitAfter {
+                score += 4
+                if charAfter == "毛" || charAfter == "角" {
+                    value /= 10
+                    range = NSRange(location: range.location, length: range.length + 1)
+                } else if let decimalChar = character(in: ns, at: range.location + range.length + 1),
+                          let decimal = chineseDigitValue(decimalChar) {
+                    // 三十五块五 → 35.5
+                    value += Double(decimal) / 10
+                    range = NSRange(location: range.location, length: range.length + 2)
+                }
             }
+            if hasVerbBefore { score += 1 }
 
             results.append(ScoredAmount(match: AmountMatch(value: value, range: range), score: score))
         }

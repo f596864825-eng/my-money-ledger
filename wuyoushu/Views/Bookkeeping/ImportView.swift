@@ -7,41 +7,35 @@ struct ImportView: View {
     @StateObject private var viewModel = ImportViewModel()
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                switch viewModel.step {
-                case .selectFile:
-                    fileSelectSection
-                case .preview:
-                    previewSection
-                case .matching:
-                    matchingSection
-                case .confirm:
-                    confirmSection
-                case .importing:
-                    importingSection
-                case .result:
-                    resultSection
+        VStack(spacing: 0) {
+            switch viewModel.step {
+            case .selectFile:
+                fileSelectSection
+            case .preview:
+                previewSection
+            case .matching:
+                matchingSection
+            case .confirm:
+                confirmSection
+            case .importing:
+                importingSection
+            case .result:
+                resultSection
+            }
+        }
+        .navigationTitle(viewModel.step.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if viewModel.step == .preview || viewModel.step == .matching {
+                    Button("下一步") {
+                        viewModel.nextStep()
+                    }
+                    .font(.body.weight(.semibold))
+                    .disabled(!viewModel.canProceed)
                 }
             }
-            .navigationTitle(viewModel.step.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    if viewModel.step != .importing {
-                        Button("取消") { dismiss() }
-                    }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if viewModel.step == .preview || viewModel.step == .matching {
-                        Button("下一步") {
-                            viewModel.nextStep()
-                        }
-                        .font(.body.weight(.semibold))
-                        .disabled(!viewModel.canProceed)
-                    }
-                }
-            }
+        }
             .sheet(item: $viewModel.activeSheet) { route in
                 switch route {
                 case .file:
@@ -95,7 +89,6 @@ struct ImportView: View {
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }
-        }
     }
 
     // MARK: - File Select

@@ -291,8 +291,10 @@ struct SavingsView: View {
 
         lines = records.compactMap { record in
             guard let transaction = byID[record.id] else { return nil }
-            let title = transaction.merchantName
-                ?? transaction.note
+            let merchant = transaction.merchantName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let noteText = transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (merchant?.isEmpty == false ? merchant : nil)
+                ?? (noteText?.isEmpty == false ? noteText : nil)
                 ?? transaction.categoryName
             var parts = [transaction.date.formatted(as: "M月d日")]
             if !transaction.categoryName.isEmpty {

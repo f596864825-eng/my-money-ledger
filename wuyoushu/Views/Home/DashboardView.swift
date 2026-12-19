@@ -116,8 +116,18 @@ struct DashboardView: View {
     }
 
     private func deleteTransaction(_ tx: BookkeepingTransaction) {
+        let deletedID = tx.id
+        let deletedBillSource = tx.billSource
         viewContext.delete(tx)
-        saveErrorMessage = PersistenceSaveCoordinator.save(viewContext)
+        let error = PersistenceSaveCoordinator.save(viewContext)
+        saveErrorMessage = error
+        if error == nil {
+            DiscountStore.shared.remove(for: deletedID)
+            if let source = deletedBillSource, source.hasPrefix("refund_of:"),
+               let origID = UUID(uuidString: String(source.dropFirst("refund_of:".count))) {
+                DiscountStore.shared.clearRefunded(for: origID)
+            }
+        }
         pendingDeleteTransaction = nil
     }
 

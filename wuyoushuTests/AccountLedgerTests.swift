@@ -341,4 +341,34 @@ final class AccountLedgerTests: XCTestCase {
         AccountLedger.recalculate(accounts: &a, entries: [entry(500, .transfer, key: key(.bank, .debit, "1234"))])
         XCTAssertEqual(debit(a, "1234")?.balance ?? 0, 5000, accuracy: 0.001)
     }
+
+    func test_updating_credit_card_anchor_does_not_rollback_repayment_source() {
+        var a = makeAccounts()
+        guard let creditIndex = a.creditCards.firstIndex(where: { $0.kind == .credit }) else {
+            return XCTFail("缺少信用卡")
+        }
+        let creditID = a.creditCards[creditIndex].id
+        a.repayments = [
+            CreditCardRepayment(
+                cardID: creditID,
+                amount: 40,
+                date: base.addingTimeInterval(10),
+                sourceKey: "wechat"
+            )
+        ]
+        // 还款后用户更新了信用卡欠款基准，但微信零钱基准仍停留在 base
+        a.creditCards[creditIndex].owedAnchor = BalanceAnchor(amount: 60, date: base.addingTimeInterval(20))
+
+        AccountLedger.recalculate(accounts: &a, entries: [])
+
+        XCTAssertEqual(a.creditCards[creditIndex].owed, 60, accuracy: 0.001)
+        XCTAssertEqual(a.assetBalances[.wechat] ?? 0, 460, accuracy: 0.001)
+    }
+
+    func test_credit_card_billDay_survives_codable_roundtrip() throws {
+        let card = CreditCard(name: "招行", limit: 10000, owed: 100, repaymentDay: 25, billDay: 7, kind: .credit)
+        let data = try JSONEncoder().encode(card)
+        let decoded = try JSONDecoder().decode(CreditCard.self, from: data)
+        XCTAssertEqual(decoded.billDay, 7)
+    }
 }

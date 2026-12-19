@@ -179,14 +179,17 @@ enum AccountLedger {
         }
 
         // 3) 还款：目标卡欠款减少，出款账户余额减少
+        // 目标卡锚点与来源账户锚点必须独立判断，避免校准信用卡欠款或删卡后把来源账户的扣款回滚。
         var repaymentOut: [LedgerAccount: Double] = [:]
         for repayment in accounts.repayments {
-            guard accounts.creditCards.contains(where: { $0.id == repayment.cardID }) else { continue }
-            let anchor = anchorDates[.card(repayment.cardID)] ?? .distantPast
-            guard repayment.date > anchor else { continue }
-            // 还款让目标卡欠款减少；按「资产方向」累加时就是欠款的反向，
-            // 写回信用卡时 owed = base - flow，所以这里加。
-            cardFlows[repayment.cardID, default: 0] += repayment.amount
+            if accounts.creditCards.contains(where: { $0.id == repayment.cardID }) {
+                let cardAnchor = anchorDates[.card(repayment.cardID)] ?? .distantPast
+                if repayment.date > cardAnchor {
+                    // 还款让目标卡欠款减少；按「资产方向」累加时就是欠款的反向，
+                    // 写回信用卡时 owed = base - flow，所以这里加。
+                    cardFlows[repayment.cardID, default: 0] += repayment.amount
+                }
+            }
 
             if let source = resolveAccount(fundAccountKey: repayment.sourceKey, cards: accounts.creditCards) {
                 let sourceAnchor = anchorDates[source] ?? .distantPast
@@ -196,7 +199,6 @@ enum AccountLedger {
                         repaymentOut[source, default: 0] -= repayment.amount
                     case .card(let sourceID):
                         // 从储蓄卡还款：钱是从那张卡里出去的，必须扣那张卡。
-                        // （早期只记了 repaymentOut，写卡片那一步没消费它，等于没扣。）
                         // 拿信用卡还信用卡讲不通，忽略。
                         if accounts.creditCards.first(where: { $0.id == sourceID })?.kind == .debit {
                             cardFlows[sourceID, default: 0] -= repayment.amount
@@ -251,7 +253,8 @@ enum AccountLedger {
     }
 
     private static func rounded(_ value: Double) -> Double {
-        // 浮点累加会出现 4974.999999999 这种尾巴，统一收到分
-        (value * 100).rounded() / 100
+        // 浮点累加会出现 4974.999999999 这种尾巴，统一收到分，同时消除 -0.0
+        let r = (value * 100).rounded() / 100
+        return r == 0 ? 0 : r
     }
 }

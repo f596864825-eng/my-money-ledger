@@ -20,13 +20,20 @@ final class VoiceDictationService: ObservableObject {
     private var isTapInstalled = false
     private var isStopping = false
     private var hasFinished = false
+    private var stopWorkItem: DispatchWorkItem?
 
     var isSupported: Bool { recognizer?.isAvailable ?? false }
 
     /// 视图被移走时兜底关掉音频，避免麦克风一直占用。
     deinit {
+        stopWorkItem?.cancel()
+        stopWorkItem = nil
         if engine.isRunning {
             engine.stop()
+        }
+        if isTapInstalled {
+            engine.inputNode.removeTap(onBus: 0)
+            isTapInstalled = false
         }
         task?.cancel()
         request?.endAudio()
@@ -60,6 +67,8 @@ final class VoiceDictationService: ObservableObject {
             return
         }
 
+        stopWorkItem?.cancel()
+        stopWorkItem = nil
         reset()
 
         do {
@@ -78,7 +87,7 @@ final class VoiceDictationService: ObservableObject {
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else {
+        guard format.sampleRate > 0, format.channelCount > 0 else {
             errorMessage = "没有检测到可用的麦克风。"
             self.request = nil
             deactivateSession()
@@ -139,9 +148,12 @@ final class VoiceDictationService: ObservableObject {
         isStopping = true
         request?.endAudio()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        stopWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
             self?.finish()
         }
+        stopWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: workItem)
     }
 
     func reset() {
@@ -155,6 +167,8 @@ final class VoiceDictationService: ObservableObject {
     private func finish() {
         guard !hasFinished else { return }
         hasFinished = true
+        stopWorkItem?.cancel()
+        stopWorkItem = nil
 
         let hadText = !transcript.isEmpty
 

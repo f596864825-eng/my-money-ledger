@@ -67,6 +67,7 @@ final class ScreenshotDetector {
         guard isEnabled else { return .disabled }
 
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined { return .nothingNew }
         guard status == .authorized || status == .limited else { return .permissionDenied }
 
         // 首次使用还没有后台时间戳（比如装完直接从桌面打开就来试），

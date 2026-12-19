@@ -356,7 +356,7 @@ enum BalanceSnapshotParser {
             "[0-9]{1,2}\\s*月\\s*([0-9]{1,2})\\s*日",
             "每月\\s*([0-9]{1,2})\\s*日",
             "([0-9]{1,2})\\s*日",
-            "([0-9]{1,2})/[0-9]{1,2}"
+            "[0-9]{1,2}/([0-9]{1,2})"
         ]
         for pattern in patterns {
             if let raw = firstMatch(pattern, in: text), let day = Int(raw), (1...31).contains(day) {

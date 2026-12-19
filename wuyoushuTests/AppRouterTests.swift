@@ -103,4 +103,10 @@ final class AppRouterTests: XCTestCase {
         XCTAssertEqual(router.selectedTab, .asset)
         XCTAssertNil(router.previousTabBeforeQuickRecord)
     }
+
+    func test_trigger_quickRecord_isNotShortcutContext() {
+        let router = AppRouter()
+        router.trigger(.quickRecord)
+        XCTAssertEqual(router.pendingRecordParams?.isFromShortcut, false)
+    }
 }

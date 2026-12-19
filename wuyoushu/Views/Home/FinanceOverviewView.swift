@@ -791,10 +791,17 @@ struct FinanceOverviewView: View {
         request.predicate = NSPredicate(format: "id == %@", record.transactionID as NSUUID)
 
         if let found = try? viewContext.fetch(request).first {
+            let deletedID = found.id
+            let deletedBillSource = found.billSource
             viewContext.delete(found)
             if let error = PersistenceSaveCoordinator.save(viewContext) {
                 saveErrorMessage = error
                 return
+            }
+            DiscountStore.shared.remove(for: deletedID)
+            if let source = deletedBillSource, source.hasPrefix("refund_of:"),
+               let origID = UUID(uuidString: String(source.dropFirst("refund_of:".count))) {
+                DiscountStore.shared.clearRefunded(for: origID)
             }
         }
 
@@ -849,7 +856,7 @@ struct FinanceOverviewView: View {
     // MARK: - Balance Section
     private var balanceSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "账户余额", systemImage: "wallet.bifold")
+            sectionHeader(title: "账户余额", systemImage: "wallet.pass")
             VStack(spacing: 0) {
                 accountRow(kind: .cash)
                 rowDivider

@@ -28,6 +28,8 @@ final class AppRouter: ObservableObject {
         var originalAmount: Double? = nil
         var discountSource: String? = nil
         var discountLabel: String? = nil
+        /// 仅在快捷指令/自动导入/DeepLink 带参唤起时为 true，避免手动连续记同金额账单被误去重
+        var isFromShortcut: Bool = false
     }
 
     struct WishToAssetParams {
@@ -48,6 +50,12 @@ final class AppRouter: ObservableObject {
     @Published var receiptPrintTargetURI: URL?
     private var lastShortcutPresentationSignature: String = ""
     private var lastShortcutPresentationAt: Date = .distantPast
+    private static let isoFullFormatter = ISO8601DateFormatter()
+    private static let isoDateOnlyFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withYear, .withMonth, .withDay]
+        return formatter
+    }()
 
     // MARK: - Home Receipt Date State
 
@@ -219,6 +227,7 @@ final class AppRouter: ObservableObject {
             print("[Router] addRecord: pendingParams=\(ShortcutStorage.pendingRecordParams != nil), pendingImagePath=\(ShortcutStorage.pendingRecordImagePath ?? "nil")")
 
             var merged = RecordParams()
+            merged.isFromShortcut = true
 
             if let params = ShortcutStorage.pendingRecordParams {
                 merged.amount = params.amount
@@ -228,8 +237,12 @@ final class AppRouter: ObservableObject {
                 merged.imagePath = params.imagePath
                 merged.candidates = params.candidates
                 merged.eventID = params.eventID
+                merged.discount = params.discount
+                merged.originalAmount = params.originalAmount
+                merged.discountSource = params.discountSource
+                merged.discountLabel = params.discountLabel
                 if let dateString = params.date,
-                   let parsedDate = ISO8601DateFormatter().date(from: dateString) {
+                   let parsedDate = Self.isoFullFormatter.date(from: dateString) {
                     merged.date = parsedDate
                 }
             }
@@ -277,15 +290,15 @@ final class AppRouter: ObservableObject {
                 params.isIncome = ["1", "true", "yes", "income"].contains(incomeRaw.lowercased())
             }
             if let dateStr = components.queryItems?.first(where: { $0.name == "date" })?.value {
-                let fullFormatter = ISO8601DateFormatter()
-                let dateOnlyFormatter = ISO8601DateFormatter()
-                dateOnlyFormatter.formatOptions = [.withYear, .withMonth, .withDay]
-                params.date = fullFormatter.date(from: dateStr)
-                    ?? dateOnlyFormatter.date(from: dateStr)
+                params.date = Self.isoFullFormatter.date(from: dateStr)
+                    ?? Self.isoDateOnlyFormatter.date(from: dateStr)
             }
             // Preserve image path from ShortcutStorage (set by intent before opening deep link)
             if let imagePath = ShortcutStorage.pendingRecordImagePath, !imagePath.isEmpty {
                 params.imagePath = imagePath
+            }
+            if params.amount != nil || params.imagePath != nil || params.note != nil {
+                params.isFromShortcut = true
             }
             presentQuickRecord(with: params)
             return
@@ -334,7 +347,7 @@ final class AppRouter: ObservableObject {
 
     private func shortcutPresentationSignature(from params: RecordParams) -> String {
         let roundedAmount = params.amount.map { String(format: "%.2f", $0) } ?? "nil"
-        let dateKey = params.date.map { ISO8601DateFormatter().string(from: $0) } ?? "nil"
+        let dateKey = params.date.map { Self.isoFullFormatter.string(from: $0) } ?? "nil"
         let noteKey = params.note?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "nil"
         let imageKey = params.imagePath ?? "nil"
         let eventKey = params.eventID ?? "nil"

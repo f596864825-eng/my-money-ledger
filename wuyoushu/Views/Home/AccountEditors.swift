@@ -83,8 +83,8 @@ struct AccountBalanceEditorView: View {
             .replacingOccurrences(of: "。", with: ".")
             .replacingOccurrences(of: " ", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { return nil }
-        return Double(normalized)
+        guard !normalized.isEmpty, let value = Double(normalized), value.isFinite else { return nil }
+        return value
     }
 }
 
@@ -316,7 +316,9 @@ struct CreditCardEditorView: View {
                         }
                         .disabled((AccountBalanceEditorView.parseMoney(chargeText) ?? 0) <= 0)
                     }
+                }
 
+                if isEditing {
                     Section {
                         Button(role: .destructive) {
                             showDeleteConfirm = true
@@ -426,6 +428,8 @@ struct CreditCardEditorView: View {
             // 储蓄卡余额允许为负（用户可能忘了补填），这里不夹 0
             balance: isDebit ? balance : 0,
             repaymentDay: repaymentDay,
+            billDay: liveCard?.billDay,
+            note: liveCard?.note,
             // 花呗没有实体卡，不存尾号，免得去买单时多出一条认不出的卡
             last4: showsCardNumber ? last4Preview : nil,
             kind: kind

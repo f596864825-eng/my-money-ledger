@@ -201,7 +201,7 @@ struct CreditCard: Codable, Identifiable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, limit, owed, balance, balanceAnchor, owedAnchor,
-             repaymentDay, note, last4, kind
+             repaymentDay, billDay, note, last4, kind
     }
 
     /// 合成的解码不会走 init，这里补一次还款日的范围修正，
@@ -217,6 +217,7 @@ struct CreditCard: Codable, Identifiable, Hashable {
         owedAnchor = try c.decodeIfPresent(BalanceAnchor.self, forKey: .owedAnchor)
         let rawDay = try c.decodeIfPresent(Int.self, forKey: .repaymentDay) ?? 1
         repaymentDay = min(max(rawDay, 1), 31)
+        billDay = (try c.decodeIfPresent(Int.self, forKey: .billDay)).map { min(max($0, 1), 31) }
         note = try c.decodeIfPresent(String.self, forKey: .note)
         // 老备份里没有 last4，缺了就当没填，不要因此让整张卡解不出来
         last4 = PaymentMethod.normalizedLast4(try c.decodeIfPresent(String.self, forKey: .last4))

@@ -149,16 +149,16 @@ struct QuickRecordView: View {
 
     private var displayAmount: String {
         if amountString.isEmpty { return "0.00" }
-        // Show the raw expression while typing
-        // Evaluate for display if it ends with an operator, show current number
-        let evaluated = evaluate(amountString)
-        let safeValue = evaluated.isFinite ? evaluated : 0
-        return String(format: "%.2f", safeValue)
+        let evaluated = computedTotal
+        let normalized = evaluated == 0 ? 0 : evaluated
+        return String(format: "%.2f", normalized)
     }
 
     private var computedTotal: Double {
         let evaluated = evaluate(amountString)
-        return evaluated.isFinite ? evaluated : 0
+        guard evaluated.isFinite else { return 0 }
+        let rounded = (evaluated * 100).rounded() / 100
+        return rounded == 0 ? 0 : rounded
     }
 
     /// 给优惠那一行用的实付金额。0 就不给推导，免得显示一个「原价 ¥0.30」。
@@ -824,7 +824,14 @@ struct QuickRecordView: View {
         Button(action: {
             isNoteFocused = false
             hapticFeedback()
-            if !amountString.contains(".") && !amountString.isEmpty {
+            let operators = CharacterSet(charactersIn: "+−×÷")
+            let lastOpIndex = amountString.lastIndex(where: { char in
+                String(char).rangeOfCharacter(from: operators) != nil
+            })
+            let currentSegment = lastOpIndex.map { String(amountString[amountString.index(after: $0)...]) } ?? amountString
+            if currentSegment.isEmpty {
+                amountString += "0."
+            } else if !currentSegment.contains(".") {
                 amountString += "."
             }
         }) {
@@ -993,8 +1000,11 @@ struct QuickRecordView: View {
             }
         }
 
-        // 表达式以运算符结尾（如 "100+"），忽略末尾运算符
-        guard numbers.count > ops.count else { return numbers.first ?? 0 }
+        // 表达式以运算符结尾（如 "100+50+"），仅丢弃末尾运算符，保留前面已输入的完整算式求值
+        while ops.count >= numbers.count && !ops.isEmpty {
+            ops.removeLast()
+        }
+        guard !numbers.isEmpty else { return 0 }
 
         // Process × and ÷ first (higher precedence)
         var i = 0
@@ -1210,6 +1220,23 @@ struct QuickRecordView: View {
 
                     if parsedTransactions.isEmpty, let compact = compactNote(from: ocrResult.fullText) {
                         note = compact
+                    }
+                    // 同样尝试从相册选中的截图中提取优惠，并与原价 − 优惠对齐实付
+                    if parsed?.isIncome != true,
+                       let suggestion = DiscountParser.parse(
+                            lines: ocrResult.lines.map { $0.text },
+                            paidHint: parsed?.amount
+                       ) {
+                        if let parsedAmount = parsed?.amount {
+                            amountString = amountInputString(
+                                from: DiscountParser.resolvedPaid(parsedAmount: parsedAmount, suggestion: suggestion)
+                            )
+                        }
+                        applyPendingDiscount(
+                            discount: suggestion.discountAmount,
+                            source: suggestion.source.rawValue,
+                            label: suggestion.label
+                        )
                     }
                     if ocrResult.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         saveErrorMessage = "这张图里没认出文字，换一张账单截图试试。"
@@ -1514,8 +1541,15 @@ struct QuickRecordView: View {
 
     private func loadDefaults() {
         let defaults = UserDefaults.standard
-        selectedCategory = defaults.string(forKey: Constants.Bookkeeping.lastCategoryKey)
-        selectedSubcategory = defaults.string(forKey: Constants.Bookkeeping.lastSubcategoryKey)
+        let savedCategory = defaults.string(forKey: Constants.Bookkeeping.lastCategoryKey)
+        let validExpenseKeys = Set(CategoryTree.categories(isIncome: false).map(\.key))
+        if let savedCategory, savedCategory != "transfer", validExpenseKeys.contains(savedCategory) {
+            selectedCategory = savedCategory
+            selectedSubcategory = defaults.string(forKey: Constants.Bookkeeping.lastSubcategoryKey)
+        } else {
+            selectedCategory = nil
+            selectedSubcategory = nil
+        }
         selectedFundAccount = defaults.string(forKey: Constants.Bookkeeping.lastFundAccountKey)
         autoDetectedBillSource = .unknown
         autoDetectedMerchantName = nil
@@ -1598,6 +1632,7 @@ struct QuickRecordView: View {
         // Priority 1: params already passed through router (iOS 16+ in-process or deep link)
         if let params = router.pendingRecordParams {
             importedShortcutEventID = params.eventID
+            isShortcutImportedContext = params.isFromShortcut
             applyPendingDiscount(discount: params.discount, source: params.discountSource, label: params.discountLabel)
             if let amount = params.amount {
                 amountString = amountInputString(from: amount)
@@ -1649,9 +1684,6 @@ struct QuickRecordView: View {
                 // iOS 15 legacy: shortcut passed OCR text via note field — parse it
                 isShortcutImportedContext = true
                 parseAndFillFromText(ocrText)
-            } else {
-                // No image from shortcut — just open empty record page
-                isShortcutImportedContext = true
             }
             return
         }

@@ -37,10 +37,17 @@ final class DayDetailViewModel: ObservableObject {
 
     @MainActor
     func deleteTransaction(_ transaction: BookkeepingTransaction, context: NSManagedObjectContext) {
+        let deletedID = transaction.id
+        let deletedBillSource = transaction.billSource
         context.delete(transaction)
         if let error = PersistenceSaveCoordinator.save(context) {
             saveErrorMessage = error
             return
+        }
+        DiscountStore.shared.remove(for: deletedID)
+        if let source = deletedBillSource, source.hasPrefix("refund_of:"),
+           let origID = UUID(uuidString: String(source.dropFirst("refund_of:".count))) {
+            DiscountStore.shared.clearRefunded(for: origID)
         }
         saveErrorMessage = nil
         transactions.removeAll { $0.objectID == transaction.objectID }

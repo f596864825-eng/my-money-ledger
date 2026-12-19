@@ -943,7 +943,7 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
 
         for (keyword, score) in keywordScores {
             let escaped = NSRegularExpression.escapedPattern(for: keyword)
-            let pattern = "\(escaped)\\s*[：:]?\\s*([-+−]?\\s*(?:[¥￥]\\s*)?[0-9]+(?:[\\.,][0-9]{1,2})?)"
+            let pattern = "\(escaped)\\s*[：:]?\\s*([-+−]?\\s*(?:[¥￥]\\s*)?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[\\.,][0-9]{1,2})?)"
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
             let range = NSRange(text.startIndex..., in: text)
             let matches = regex.matches(in: text, options: [], range: range)
@@ -1267,6 +1267,8 @@ final class MockTransactionParserService: TransactionParserServiceProtocol {
     private func sanitizeAmount(_ raw: String) -> Double? {
         var cleaned = raw
             .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "¥", with: "")
+            .replacingOccurrences(of: "￥", with: "")
             .replacingOccurrences(of: "−", with: "-")
             .replacingOccurrences(of: "－", with: "-")
             .replacingOccurrences(of: "—", with: "-")

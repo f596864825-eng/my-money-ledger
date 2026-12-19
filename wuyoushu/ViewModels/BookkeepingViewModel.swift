@@ -1,6 +1,7 @@
 import Foundation
 import CoreData
 
+@MainActor
 final class BookkeepingViewModel: ObservableObject {
 
     // MARK: - Monthly Stats
@@ -30,7 +31,8 @@ final class BookkeepingViewModel: ObservableObject {
         let calendar = Calendar.current
         let now = Date()
         let endOfMonth = now.endOfMonth
-        return calendar.dateComponents([.day], from: now, to: endOfMonth).day ?? 0
+        let diff = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: endOfMonth)).day ?? 0
+        return max(diff + 1, 1)
     }
 
     var dailyAverageRemaining: Double {

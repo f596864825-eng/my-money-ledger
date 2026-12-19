@@ -318,6 +318,7 @@ struct RecordFromScreenshotIntent: AppIntent {
             return .result()
         }
 
+        ShortcutStorage.pendingRecordParams = nil
         ShortcutStorage.pendingRecordImagePath = imagePath
         ShortcutStorage.pendingAction = .addRecord
         return .result()

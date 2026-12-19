@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    needs: unit-tests
     # 用 Intel 版 macOS 15：arm64 机器容量紧张，排队十几分钟后
     # 会被 "not acquired by Runner" 放弃。Intel 同样跑 macOS 15 + 同版本 Xcode，
     # 打未签名包没有区别。
@@ -121,7 +122,9 @@ jobs:
             -only-testing:AssetLifeTests/CategoryDataTests \
             -only-testing:AssetLifeTests/BookkeepingModelTests \
             -only-testing:AssetLifeTests/AccountLedgerTests \
+            -only-testing:AssetLifeTests/AppRouterTests \
             -only-testing:AssetLifeTests/BalanceSnapshotParserTests \
             -only-testing:AssetLifeTests/DiscountParserTests \
+            -only-testing:AssetLifeTests/TransactionParserTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO

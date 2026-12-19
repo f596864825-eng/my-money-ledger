@@ -156,7 +156,7 @@ struct ProfileView: View {
                             .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(Color.white)
 
-                        Text("AssetLife 用户")
+                        Text("金库 · 本地记账")
                             .font(.system(size: 13))
                             .foregroundStyle(Color.white.opacity(0.75))
                     }

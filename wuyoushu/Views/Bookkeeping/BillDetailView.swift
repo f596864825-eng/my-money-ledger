@@ -49,8 +49,14 @@ struct BillDetailView: View {
     @AppStorage(DiagnosticsDefaults.monthlyIncomeKey) private var monthlyIncome: Double = 0
 
     private var parsedAmountForCost: Double? {
-        let cleaned = editAmount.replacingOccurrences(of: ",", with: "")
-        return Double(cleaned)
+        let cleaned = editAmount
+            .replacingOccurrences(of: "，", with: ".")
+            .replacingOccurrences(of: "。", with: ".")
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: " ", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(cleaned), value.isFinite else { return nil }
+        return value
     }
 
     /// 按当前金额文字量出来的宽度，留 28pt 给光标和两边余量。
@@ -71,7 +77,7 @@ struct BillDetailView: View {
 
     private var canSave: Bool {
         guard transaction != nil else { return false }
-        guard let amount = Double(editAmount) else { return false }
+        guard let amount = parsedAmountForCost else { return false }
         return amount > 0 && !isCommitting
     }
 
@@ -85,7 +91,7 @@ struct BillDetailView: View {
                             .padding(.top, 12)
 
                         // 优惠只对支出有意义：收入单和转账单不显示这一块
-                        if !editIsIncome {
+                        if !editIsIncome && editCategoryKey != "transfer" {
                             discountCard
                                 .padding(.horizontal, 16)
                                 .padding(.top, 12)
@@ -96,6 +102,9 @@ struct BillDetailView: View {
                         actionButtons
                             .padding(.top, 24)
                             .padding(.bottom, 40)
+                            .confirmationDialog("生成退款冲销记录？", isPresented: $showRefundConfirm, titleVisibility: .visible) {
+                                Button("退款", role: .destructive) { createRefund() }
+                            }
                     }
                 }
             } else {
@@ -118,9 +127,6 @@ struct BillDetailView: View {
         }
         .confirmationDialog("确定删除这条记录？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button("删除", role: .destructive) { deleteTransaction() }
-        }
-        .confirmationDialog("生成退款冲销记录？", isPresented: $showRefundConfirm, titleVisibility: .visible) {
-            Button("退款", role: .destructive) { createRefund() }
         }
         .persistenceSaveErrorAlert($saveErrorMessage)
         .onAppear { loadTransaction() }
@@ -371,6 +377,13 @@ struct BillDetailView: View {
         .overlay(alignment: .bottom) {
             Divider().padding(.leading, 56)
         }
+        .sheet(isPresented: $showCategoryPicker) {
+            CategoryPickerSheet(
+                categoryKey: $editCategoryKey,
+                subcategoryKey: $editSubcategoryKey,
+                isIncome: editIsIncome
+            )
+        }
     }
 
     /// 「餐饮」或「餐饮 · 午餐」，二级没选就只显示一级。
@@ -430,13 +443,6 @@ struct BillDetailView: View {
         }
         .sheet(isPresented: $showFundAccountPicker) {
             PaymentMethodPickerSheet(selectedKey: fundAccountSelectionBinding)
-        }
-        .sheet(isPresented: $showCategoryPicker) {
-            CategoryPickerSheet(
-                categoryKey: $editCategoryKey,
-                subcategoryKey: $editSubcategoryKey,
-                isIncome: editIsIncome
-            )
         }
     }
 
@@ -668,7 +674,7 @@ struct BillDetailView: View {
     }
 
     private func saveChanges() {
-        guard let transaction, let amount = Double(editAmount), amount > 0 else { return }
+        guard let transaction, let amount = parsedAmountForCost, amount > 0 else { return }
         guard !isCommitting else { return }
 
         isCommitting = true
@@ -700,8 +706,8 @@ struct BillDetailView: View {
     private func syncDiscount(for transaction: BookkeepingTransaction, paid: Double) {
         let existing = discountStore.record(for: transaction.id)
 
-        // 支出改成收入了：原来那笔优惠不再成立，直接去掉
-        if editIsIncome {
+        // 支出改成收入或转账了：原来那笔优惠不再成立，直接去掉
+        if editIsIncome || editCategoryKey == "transfer" {
             if existing != nil {
                 discountStore.remove(for: transaction.id)
             }
@@ -710,7 +716,8 @@ struct BillDetailView: View {
         // 退款单不记优惠：退款本来就是把钱退回来，再算「省了多少」就重复了
         guard transaction.billSource?.hasPrefix("refund_of:") != true else { return }
 
-        if let discount = DiscountFormat.parse(discountText) {
+        let trimmedDiscount = discountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let discount = DiscountFormat.parse(trimmedDiscount) {
             discountStore.attach(
                 transactionID: transaction.id,
                 originalAmount: (paid + discount).rounded(to: 2),
@@ -719,6 +726,9 @@ struct BillDetailView: View {
                 label: existing?.label,
                 occurredOn: editDate
             )
+        } else if trimmedDiscount.isEmpty, existing != nil {
+            // 用户清空了优惠输入框再点保存，同步移除旧优惠
+            discountStore.remove(for: transaction.id)
         } else if existing != nil {
             // 只改了日期，把优惠的归属月份跟着挪过去
             discountStore.updateOccurredOn(for: transaction.id, date: editDate)
@@ -731,6 +741,7 @@ struct BillDetailView: View {
 
         isCommitting = true
         let deletedID = transaction.id
+        let deletedBillSource = transaction.billSource
         viewContext.delete(transaction)
 
         if let error = PersistenceSaveCoordinator.save(viewContext) {
@@ -740,6 +751,11 @@ struct BillDetailView: View {
         }
         // 账删了，挂在上面的优惠记录也得跟着走，否则「本月已省」会多算一笔
         discountStore.remove(for: deletedID)
+        // 如果删的是退款单，恢复原单的优惠统计
+        if let source = deletedBillSource, source.hasPrefix("refund_of:"),
+           let origID = UUID(uuidString: String(source.dropFirst("refund_of:".count))) {
+            discountStore.clearRefunded(for: origID)
+        }
         self.transaction = nil
         ToastCenter.shared.show("已删除")
         dismiss()
@@ -749,9 +765,28 @@ struct BillDetailView: View {
         guard let transaction else { return }
         guard !isCommitting else { return }
 
-        isCommitting = true
+        // 转账单和退款单本身不允许再生成退款冲销
+        if transaction.categoryKey == "transfer" {
+            ToastCenter.shared.show("转账记录不支持退款冲销")
+            return
+        }
+        if transaction.billSource?.hasPrefix("refund_of:") == true {
+            ToastCenter.shared.show("该记录已是退款冲销单")
+            return
+        }
 
         let originalID = transaction.id.uuidString
+        let refundMarker = "refund_of:\(originalID)"
+        let dupRequest: NSFetchRequest<BookkeepingTransaction> = BookkeepingTransaction.fetchRequest()
+        dupRequest.predicate = NSPredicate(format: "billSource == %@", refundMarker)
+        dupRequest.fetchLimit = 1
+        if ((try? viewContext.count(for: dupRequest)) ?? 0) > 0 {
+            ToastCenter.shared.show("该账单已生成过退款记录")
+            return
+        }
+
+        isCommitting = true
+
         let reversedIncome = !transaction.isIncome
         _ = BookkeepingTransaction(
             context: viewContext,

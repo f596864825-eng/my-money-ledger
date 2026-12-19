@@ -610,7 +610,24 @@ final class ImportExportService: ObservableObject {
     ) async throws -> URL {
         let generator = XlsxGenerator()
 
-        let rows: [[String]] = transactions.map { tx in
+        let filtered = transactions.filter { tx in
+            if let range = options.dateRange, !range.contains(tx.date) {
+                return false
+            }
+            if tx.kind == .income && !options.includeIncome {
+                return false
+            }
+            if tx.kind == .expense && !options.includeExpense {
+                return false
+            }
+            if let categoryFilter = options.categoryFilter, !categoryFilter.isEmpty,
+               !categoryFilter.contains(tx.categoryKey) {
+                return false
+            }
+            return true
+        }
+
+        let rows: [[String]] = filtered.map { tx in
             let typeTitle: String
             switch tx.kind {
             case .income: typeTitle = "收入"
@@ -619,7 +636,7 @@ final class ImportExportService: ObservableObject {
             }
             return [
                 tx.date.formatted(as: "yyyy-MM-dd HH:mm"),
-                String(format: "%.2f", tx.amount),
+                String(format: "%.2f", tx.normalizedAmount),
                 typeTitle,
                 tx.categoryName,
                 tx.subcategoryName ?? "",

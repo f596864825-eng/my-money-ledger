@@ -50,9 +50,6 @@ struct BillSnapshot {
             billSource: billSource,
             merchantName: merchantName
         )
-        if let discount {
-            DiscountStore.shared.upsert(discount)
-        }
         return restored
     }
 }
@@ -74,6 +71,10 @@ enum BillDeleter {
         }
         // 落盘成功才清优惠。清早了、保存又失败，账回来了优惠却没了。
         DiscountStore.shared.remove(for: snapshot.id)
+        if let source = snapshot.billSource, source.hasPrefix("refund_of:"),
+           let origID = UUID(uuidString: String(source.dropFirst("refund_of:".count))) {
+            DiscountStore.shared.clearRefunded(for: origID)
+        }
         return snapshot
     }
 
@@ -85,6 +86,14 @@ enum BillDeleter {
         } catch {
             context.rollback()
             return false
+        }
+        // 落盘成功后再恢复优惠，避免保存失败时留下孤儿优惠记录
+        if let discount = snapshot.discount {
+            DiscountStore.shared.upsert(discount)
+        }
+        if let source = snapshot.billSource, source.hasPrefix("refund_of:"),
+           let origID = UUID(uuidString: String(source.dropFirst("refund_of:".count))) {
+            DiscountStore.shared.markRefunded(for: origID)
         }
         return true
     }
