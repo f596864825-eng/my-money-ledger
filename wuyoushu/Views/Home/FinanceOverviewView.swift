@@ -72,18 +72,13 @@ struct FinanceOverviewView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     heroCard
-                    // 记账按钮 + 快捷胶囊 + 「本月已省」贴在一起，顺带把顶层子视图数量压回 ViewBuilder 的 10 个上限
-                    VStack(spacing: 12) {
-                        quickRecordButton
-                        quickActionPillsRow
-                        savingsStrip
-                    }
+                    quickActionPillsRow
+                    impulseCard
+                    accountsSection
+                    recentSection
                     cashAndDebtRow
                     allowanceStrip
-                    impulseCard
-                    recentSection
                     analysisTilesRow
-                    accountsSection
                     cumulativeCard
                 }
                 .padding(.horizontal, pagePadding)
@@ -223,47 +218,87 @@ struct FinanceOverviewView: View {
         .buttonStyle(PressableButtonStyle(scale: 0.92))
     }
 
-    // MARK: - Hero Card（一木式浅绿卡片）
+    // MARK: - Hero Card（全新翡翠青绿主卡片）
     private var heroCard: some View {
-        ZStack(alignment: .topTrailing) {
+        let budget = vm.monthlyBudgetTotal
+        let usageRatio: Double = budget > 0 ? min(max(vm.monthExpense / budget, 0), 1) : 0
+        let remainingBudget = max(budget - vm.monthExpense, 0)
+
+        return ZStack(alignment: .topTrailing) {
             LinearGradient(
-                colors: [Color.mintCardTop, Color.mintCardBottom],
+                colors: [
+                    Color(red: 0.05, green: 0.58, blue: 0.53),
+                    Color(red: 0.02, green: 0.45, blue: 0.39)
+                ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
 
-            // 装饰：柔和光斑，模拟一木卡片的插画留白
             Circle()
-                .fill(Color.white.opacity(0.55))
-                .frame(width: 150, height: 150)
-                .blur(radius: 30)
-                .offset(x: 46, y: -46)
-            Circle()
-                .fill(Color.mintAccentSoft.opacity(0.35))
-                .frame(width: 110, height: 110)
-                .blur(radius: 24)
-                .offset(x: -10, y: 90)
+                .fill(Color.white.opacity(0.14))
+                .frame(width: 140, height: 140)
+                .blur(radius: 26)
+                .offset(x: 42, y: -42)
 
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 0) {
-                    heroMetric(title: "本月收入", value: vm.monthIncome, color: Color.textPrimary)
-                    heroMetric(title: "本月支出", value: vm.monthExpense, color: Color.expenseRed)
-                    heroMetric(title: "本月结余", value: vm.monthNet,
-                               color: vm.monthNet >= 0 ? Color.incomeGreen : Color.expenseRed)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("净资产（资产 − 欠款）")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.82))
+                    Spacer()
+                    Text("实时")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white.opacity(0.18)))
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("净资产（元）")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.textSecondary)
-                    Text(formatMoney(vm.netWorth))
-                        .font(.dsAmount(36, weight: .bold))
-                        .foregroundStyle(Color.mintAccent)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                Text(formatMoney(vm.netWorth))
+                    .font(.dsAmount(34, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .padding(.top, 4)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.16))
+                    .frame(height: 0.5)
+                    .padding(.vertical, 12)
+
+                HStack(alignment: .top, spacing: 0) {
+                    heroMetric(title: "本月支出", value: vm.monthExpense, color: Color.white)
+                    heroMetric(title: "本月收入", value: vm.monthIncome, color: Color.white)
+                    heroMetric(title: "本月结余", value: vm.monthNet, color: Color.white)
+                }
+
+                if budget > 0 {
+                    VStack(spacing: 5) {
+                        HStack {
+                            Text("预算已用 \(Int((usageRatio * 100).rounded()))%")
+                            Spacer()
+                            Text("剩 \(formatMoney(remainingBudget))")
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.85))
+
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.22))
+                                Capsule()
+                                    .fill(Color.white)
+                                    .frame(width: max(geo.size.width * usageRatio, 4))
+                            }
+                        }
+                        .frame(height: 5)
+                    }
+                    .padding(.top, 12)
+                } else {
                     Text("资产 \(formatMoney(vm.accounts.totalAssets))  −  欠款 \(formatMoney(vm.totalDebt))")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.textTertiary)
+                        .foregroundStyle(Color.white.opacity(0.75))
+                        .padding(.top, 10)
                 }
             }
             .padding(18)
@@ -271,13 +306,14 @@ struct FinanceOverviewView: View {
         }
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: Color(red: 0.02, green: 0.45, blue: 0.39).opacity(0.24), radius: 14, y: 6)
     }
 
     private func heroMetric(title: String, value: Double, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.textSecondary)
+                .foregroundStyle(Color.white.opacity(0.72))
             Text(formatMoney(value))
                 .font(.dsAmount(15, weight: .semibold))
                 .foregroundStyle(color)
